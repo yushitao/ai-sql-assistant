@@ -18,9 +18,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator:
     Base.metadata.create_all(bind=engine)
     yield
 
-logger = logging.getLogger(
-    __name__
-)
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title=settings.app_name,
@@ -40,31 +39,24 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
 @app.middleware("http")
 async def log_request_route(
-    request:Request,
+    request: Request,
     call_next,
 ):
-    authorization = (
-        request.headers.get(
-            "authorization",
-            "",
-        )
+    authorization = request.headers.get(
+        "authorization",
+        "",
     )
 
     token_fingerprint = (
-        hashlib.sha256(
-            authorization.encode(
-                "utf-8"
-            )
-        ).hexdigest()[:10]
+        hashlib.sha256(authorization.encode("utf-8")).hexdigest()[:10]
         if authorization
         else "none"
     )
 
-    print(
-        "\n========== REQUEST START =========="
-    )
+    print("\n========== REQUEST START ==========")
 
     print(
         "METHOD:",
@@ -78,23 +70,17 @@ async def log_request_route(
 
     print(
         "RAW PATH:",
-        request.scope.get(
-            "raw_path"
-        ),
+        request.scope.get("raw_path"),
     )
 
     print(
         "HOST:",
-        request.headers.get(
-            "host"
-        ),
+        request.headers.get("host"),
     )
 
     print(
         "ORIGIN:",
-        request.headers.get(
-            "origin"
-        ),
+        request.headers.get("origin"),
     )
 
     print(
@@ -102,19 +88,11 @@ async def log_request_route(
         token_fingerprint,
     )
 
-    response = await call_next(
-        request
-    )
+    response = await call_next(request)
 
-    route = request.scope.get(
-        "route"
-    )
+    route = request.scope.get("route")
 
-    endpoint = (
-        request.scope.get(
-            "endpoint"
-        )
-    )
+    endpoint = request.scope.get("endpoint")
 
     print(
         "STATUS:",
@@ -139,9 +117,7 @@ async def log_request_route(
         ),
     )
 
-    print(
-        "========== REQUEST END ==========\n"
-    )
+    print("========== REQUEST END ==========\n")
 
     return response
 

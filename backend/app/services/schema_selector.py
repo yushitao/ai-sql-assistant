@@ -134,9 +134,7 @@ class SchemaSelection:
 def normalize_text(
     value: str,
 ) -> str:
-    normalized = (
-        value.strip().lower()
-    )
+    normalized = value.strip().lower()
 
     normalized = re.sub(
         r"[_\-\s]+",
@@ -150,9 +148,7 @@ def normalize_text(
 def tokenize_text(
     value: str,
 ) -> set:
-    normalized = normalize_text(
-        value
-    )
+    normalized = normalize_text(value)
 
     ascii_tokens = set(
         re.findall(
@@ -173,11 +169,8 @@ def tokenize_text(
         *ascii_tokens,
     }
 
-    return {
-        token
-        for token in tokens
-        if token
-    }
+    return {token for token in tokens if token}
+
 
 def extract_column_name(
     column: Any,
@@ -197,9 +190,7 @@ def extract_column_name(
             "column_name",
             "column",
         ):
-            value = column.get(
-                key
-            )
+            value = column.get(key)
 
             if isinstance(
                 value,
@@ -229,9 +220,7 @@ def extract_columns(
         table_schema,
         Mapping,
     ):
-        columns = table_schema.get(
-            "columns"
-        )
+        columns = table_schema.get("columns")
 
         if isinstance(
             columns,
@@ -244,9 +233,7 @@ def extract_columns(
                 Mapping,
             ),
         ):
-            return list(
-                columns
-            )
+            return list(columns)
 
     columns = getattr(
         table_schema,
@@ -265,9 +252,7 @@ def extract_columns(
             Mapping,
         ),
     ):
-        return list(
-            columns
-        )
+        return list(columns)
 
     if isinstance(
         table_schema,
@@ -280,11 +265,10 @@ def extract_columns(
             Mapping,
         ),
     ):
-        return list(
-            table_schema
-        )
+        return list(table_schema)
 
     return []
+
 
 def extract_table_items(
     schema_data: Any,
@@ -305,20 +289,14 @@ def extract_table_items(
             ]
         ] = []
 
-        for table_schema in (
-            schema_data
-        ):
+        for table_schema in schema_data:
             if not isinstance(
                 table_schema,
                 Mapping,
             ):
                 continue
 
-            table_name = (
-                table_schema.get(
-                    "table_name"
-                )
-            )
+            table_name = table_schema.get("table_name")
 
             if not isinstance(
                 table_name,
@@ -339,9 +317,7 @@ def extract_table_items(
         schema_data,
         Mapping,
     ):
-        tables = schema_data.get(
-            "table"
-        )
+        tables = schema_data.get("table")
 
         if isinstance(
             tables,
@@ -349,9 +325,7 @@ def extract_table_items(
         ):
             return [
                 (
-                    str(
-                        table_name
-                    ),
+                    str(table_name),
                     table_schema,
                 )
                 for (
@@ -362,9 +336,7 @@ def extract_table_items(
 
         return [
             (
-                str(
-                    table_name
-                ),
+                str(table_name),
                 table_schema,
             )
             for (
@@ -385,9 +357,7 @@ def extract_table_items(
     ):
         return [
             (
-                str(
-                    table_name
-                ),
+                str(table_name),
                 table_schema,
             )
             for (
@@ -396,29 +366,19 @@ def extract_table_items(
             ) in tables.items()
         ]
 
-    raise TypeError(
-        "无法识别Schema数据结构，"
-        "请检查schema_service返回值"
-    )
+    raise TypeError("无法识别Schema数据结构，请检查schema_service返回值")
 
 
 def contains_keyword(
     question_text: str,
     keyword: str,
 ) -> bool:
-    normalized_keyword = (
-        normalize_text(
-            keyword
-        )
-    )
+    normalized_keyword = normalize_text(keyword)
 
     if not normalized_keyword:
         return False
 
-    return (
-        normalized_keyword
-        in question_text
-    )
+    return normalized_keyword in question_text
 
 
 def calculate_table_score(
@@ -426,45 +386,20 @@ def calculate_table_score(
     table_name: str,
     table_schema: Any,
 ) -> int:
-    question_text = (
-        normalize_text(
-            question
-        )
-    )
+    question_text = normalize_text(question)
 
-    question_tokens = (
-        tokenize_text(
-            question
-        )
-    )
+    question_tokens = tokenize_text(question)
 
-    normalized_table_name = (
-        normalize_text(
-            table_name
-        )
-    )
+    normalized_table_name = normalize_text(table_name)
 
-    table_tokens = (
-        tokenize_text(
-            table_name
-        )
-    )
+    table_tokens = tokenize_text(table_name)
 
     score = 0
 
-    if (
-        normalized_table_name
-        in question_text
-    ):
+    if normalized_table_name in question_text:
         score += 12
 
-    score += (
-        len(
-            table_tokens
-            & question_tokens
-        )
-        * 6
-    )
+    score += len(table_tokens & question_tokens) * 6
 
     for alias in TABLE_ALIASES.get(
         table_name,
@@ -476,49 +411,24 @@ def calculate_table_score(
         ):
             score += 4
 
-    for column in extract_columns(
-        table_schema
-    ):
-        column_name = (
-            extract_column_name(
-                column
-            )
-        )
+    for column in extract_columns(table_schema):
+        column_name = extract_column_name(column)
 
         if not column_name:
             continue
 
-        normalized_column_name = (
-            normalize_text(
-                column_name
-            )
-        )
+        normalized_column_name = normalize_text(column_name)
 
-        column_tokens = (
-            tokenize_text(
-                column_name
-            )
-        )
+        column_tokens = tokenize_text(column_name)
 
-        if (
-            normalized_column_name
-            in question_text
-        ):
+        if normalized_column_name in question_text:
             score += 8
 
-        score += (
-            len(
-                column_tokens
-                & question_tokens
-            )
-            * 5
-        )
+        score += len(column_tokens & question_tokens) * 5
 
-        for alias in (
-            COLUMN_ALIASES.get(
-                column_name,
-                set(),
-            )
+        for alias in COLUMN_ALIASES.get(
+            column_name,
+            set(),
         ):
             if contains_keyword(
                 question_text,
@@ -533,9 +443,7 @@ def filter_schema_data(
     schema_data: Any,
     selected_tables: list[str],
 ) -> Any:
-    selected_table_set = set(
-        selected_tables
-    )
+    selected_table_set = set(selected_tables)
 
     if isinstance(
         schema_data,
@@ -543,17 +451,13 @@ def filter_schema_data(
     ):
         return [
             table_schema
-            for table_schema
-            in schema_data
+            for table_schema in schema_data
             if (
                 isinstance(
                     table_schema,
                     Mapping,
                 )
-                and table_schema.get(
-                    "table_name"
-                )
-                in selected_table_set
+                and table_schema.get("table_name") in selected_table_set
             )
         ]
 
@@ -561,75 +465,46 @@ def filter_schema_data(
         schema_data,
         Mapping,
     ):
-        tables = schema_data.get(
-            "tables"
-        )
+        tables = schema_data.get("tables")
 
         if isinstance(
             tables,
             Mapping,
         ):
-            filtered_schema = dict(
-                schema_data
-            )
+            filtered_schema = dict(schema_data)
 
-            filtered_schema[
-                "tables"
-            ] = {
-                table_name:
-                table_schema
+            filtered_schema["tables"] = {
+                table_name: table_schema
                 for (
                     table_name,
                     table_schema,
                 ) in tables.items()
-                if (
-                    str(
-                        table_name
-                    )
-                    in selected_table_set
-                )
+                if (str(table_name) in selected_table_set)
             }
 
             return filtered_schema
 
         return {
-            table_name:
-            table_schema
+            table_name: table_schema
             for (
                 table_name,
                 table_schema,
             ) in schema_data.items()
-            if (
-                str(
-                    table_name
-                )
-                in selected_table_set
-            )
+            if (str(table_name) in selected_table_set)
         }
 
-    raise TypeError(
-            "当前Schema结构不支持筛选，"
-            "请检查schema_service返回值"
-    )
+    raise TypeError("当前Schema结构不支持筛选，请检查schema_service返回值")
 
 
 def select_relevant_schema(
     question: str,
     schema_data: Any,
-    max_tables: int = (
-        DEFAULT_MAX_TABLES
-    ),
+    max_tables: int = (DEFAULT_MAX_TABLES),
 ) -> SchemaSelection:
     if max_tables < 1:
-        raise ValueError(
-            "max_tables必须大于等于1"
-        )
+        raise ValueError("max_tables必须大于等于1")
 
-    table_items = (
-        extract_table_items(
-            schema_data
-        )
-    )
+    table_items = extract_table_items(schema_data)
 
     if not table_items:
         return SchemaSelection(
@@ -640,15 +515,10 @@ def select_relevant_schema(
         )
 
     table_scores = {
-        table_name:
-        calculate_table_score(
+        table_name: calculate_table_score(
             question=question,
-            table_name=(
-                table_name
-            ),
-            table_schema=(
-                table_schema
-            ),
+            table_name=(table_name),
+            table_schema=(table_schema),
         )
         for (
             table_name,
@@ -684,43 +554,21 @@ def select_relevant_schema(
 
         return SchemaSelection(
             schema_data=schema_data,
-            selected_tables=(
-                fallback_tables
-            ),
-            table_scores=(
-                table_scores
-            ),
+            selected_tables=(fallback_tables),
+            table_scores=(table_scores),
             used_fallback=True,
         )
 
-    selected_tables = (
-        positively_matched[
-            :max_tables
-        ]
-    )
+    selected_tables = positively_matched[:max_tables]
 
-    selected_schema = (
-        filter_schema_data(
-            schema_data=(
-                schema_data
-            ),
-            selected_tables=(
-                selected_tables
-            ),
-        )
+    selected_schema = filter_schema_data(
+        schema_data=(schema_data),
+        selected_tables=(selected_tables),
     )
 
     return SchemaSelection(
-        schema_data=(
-            selected_schema
-        ),
-        selected_tables=(
-            selected_tables
-        ),
-        table_scores=(
-            table_scores
-        ),
+        schema_data=(selected_schema),
+        selected_tables=(selected_tables),
+        table_scores=(table_scores),
         used_fallback=False,
     )
-
-

@@ -15,6 +15,17 @@ export interface SQLAudit {
 	completion_tokens: number | null;
 	total_tokens: number | null;
 	repair_count: number;
+	generation_prompt_version: string | null;
+	repair_prompt_version: string | null;
+	summary_prompt_version: string | null;
+	resolved_question: string | null;
+	context_attempted: string | null;
+	context_used: string | null;
+	context_message_count: number | null;
+	context_prompt_version: string | null;
+	context_prompt_tokens: number | null;
+	context_completion_tokens: number | null;
+	context_total_tokens: number | null;
 	selected_tables: string | null;
 	selected_table_count: number | null;
 	schema_fallback_used: boolean | null;
@@ -136,6 +147,42 @@ export interface AIQualityAnalysis {
 	token_analysis: AITokenQualityAnalysis;
 }
 
+
+export interface PromptVersionQualityItem {
+	prompt_version: string;
+	query_count: number;
+	first_try_success_count: number;
+	first_try_success_rate: number;
+	repair_triggered_count: number;
+	repair_trigger_rate: number;
+	repair_success_count: number;
+	repair_success_rate: number;
+	final_success_count: number;
+	final_success_rate: number;
+	average_repair_count: number;
+	average_total_tokens: number;
+	token_sample_count: number;
+}
+
+export interface PromptVersionQualityResponse {
+	total_version_queries: number;
+	versions: PromptVersionQualityItem[];
+}
+
+export interface ContextQualityMetrics {
+	total_versioned_queries: number;
+	context_attempted_count: number;
+	context_attempt_rate: number;
+	context_used_count: number;
+	context_used_rate: number;
+	context_success_count: number;
+	context_success_rate: number;
+	non_context_success_count: number;
+	non_context_success_rate: number;
+	average_context_tokens: number;
+	context_token_sample_count: number;
+	average_context_message_count: number;
+}
 
 export async function getAuditHistory(
 	params?: AuditHistoryParams,
@@ -267,5 +314,28 @@ export async function getAIQualityAnalysis(
 
 	return response.data;
 }
+
+export async function getPromptVersionQuality():
+	Promise<PromptVersionQualityResponse> {
+		const response =
+			await client.get<
+				PromptVersionQualityResponse
+				>(
+					"/sql/admin/prompt-version-quality",
+				);
+		return response.data;
+	}
+
+export async function getContextQualityMetrics():
+	Promise<ContextQualityMetrics> {
+		const response =
+			await client.get<
+				ContextQualityMetrics
+				>(
+					"/sql/admin/context-quality",
+				);
+		return response.data;
+	}
+
 
 

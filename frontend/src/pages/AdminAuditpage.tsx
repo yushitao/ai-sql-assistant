@@ -39,6 +39,8 @@ import {
 	//getAuditTrend,
 	//getSatisfactionTrend,
 	getAuditQualityTrend,
+	getContextQualityMetrics,
+	getPromptVersionQuality,
 	getTopQuestions,
 	type SQLAudit,
 	type SQLAuditStats,
@@ -48,6 +50,9 @@ import {
 	//type SQLAuditTrendItem,
 	//type SatisfactionTrendItem,
 	type AuditQualityTrendItem,
+	type ContextQualityMetrics,
+	type PromptVersionQualityItem,
+	type PromptVersionQualityResponse,
 	type TopQuestionItem,
 } from "../api/adminAudit";
 
@@ -207,6 +212,31 @@ function AdminAuditPage() {
 		setQualityAnalysisLoading,
 	] = useState(false);
 
+	const[
+		promptVersionQuality,
+		setPromptVersionQuality,
+	] = useState<PromptVersionQualityResponse | null>(null);
+	
+	const [
+		promptVersionQualityLoading,
+		setPromptVersionQualityLoading,
+	] = useState(false);
+
+	const [
+		contextQuality,
+		setContextQuality,
+	] = useState<ContextQualityMetrics | null>(null);
+
+	const [
+		contextQualityLoading,
+		setContextQualityLoading,
+	] = useState(false);
+
+	const [
+		appliedKeyword,
+		setAppliedKeyword,
+	] = useState("");
+
 
 	/*
 	 * 改用查询量和满意率双轴图，其它接口代提这个接口
@@ -224,7 +254,7 @@ function AdminAuditPage() {
 	] = useState<SatisfactionTrendItem[]>([]);
 	 */
 
-	const loadAudits =
+	const loadAudits = useCallback(
 		async () => {
 			setLoading(true);
 
@@ -232,9 +262,7 @@ function AdminAuditPage() {
 				const data =
 					await getAuditHistory(
 						{
-							keyword:
-								keyword ||
-								undefined,
+							keyword: appliedKeyword || undefined,
 
 							execution_success:
 								statusFilter ===
@@ -257,35 +285,46 @@ function AdminAuditPage() {
 			} finally {
 				setLoading(false);
 			}
-		};
+		},
+		[
+			appliedKeyword,
+			statusFilter,
+			pageSize,
+			currentPage,
+		],
+	);
 
-	const loadStats = async () => {
-		setStatsLoading(true);
+	const loadStats = useCallback(
+		async () => {
+			setStatsLoading(true);
 
-		try {
-			const executionSuccess =
-				statusFilter === "all"
-					? undefined
-					: statusFilter === "success";
-			const data =
-				await getAuditStats({
-					keyword:
-						keyword ||
-						undefined,
+			try {
+				const executionSuccess =
+					statusFilter === "all"
+						? undefined
+						: statusFilter === "success";
+				const data =
+					await getAuditStats({
+						keyword: appliedKeyword || undefined,
 
-					execution_success:
-						executionSuccess,
-				});
+						execution_success:
+							executionSuccess,
+					});
 
-			setStats(data);
-		} catch {
-			message.error(
-				"审计统计加载失败",
-			);
-		} finally {
-			setStatsLoading(false);
-		}
-	};
+				setStats(data);
+			} catch {
+				message.error(
+					"审计统计加载失败",
+				);
+			} finally {
+				setStatsLoading(false);
+			}
+		},
+		[
+			appliedKeyword,
+			statusFilter,
+		],
+	);
 
 	/*
 	 * 改用查询量和满意率双轴图，其它接口代提这个接口
@@ -400,6 +439,49 @@ function AdminAuditPage() {
 			[],
 		);
 
+	const loadPromptVersionQuality =
+		useCallback(
+			async () => {
+				setPromptVersionQualityLoading(true);
+
+				try {
+					const data = await getPromptVersionQuality();
+					setPromptVersionQuality(data);
+				} catch{
+					message.error(
+						"加载Prompt版本质量对比失败",
+					);
+				} finally {
+					setPromptVersionQualityLoading(false);
+				}
+			},
+			[],
+		);
+
+	const loadContextQuality = useCallback(
+		async () => {
+			setContextQualityLoading(true);
+
+			try {
+				const data =
+					await getContextQualityMetrics();
+				setContextQuality(data);
+			} catch (error) {
+				console.error(
+					"加载上下文质量指标失败：",
+					error,
+				);
+
+				message.error(
+					"加载上下文质量指标失败",
+				);
+			} finally {
+				setContextQualityLoading(false);
+			}
+		},
+		[],
+	);
+
 	const handleExport =
 		async () => {
 			try {
@@ -501,33 +583,17 @@ function AdminAuditPage() {
 
 	useEffect(() => {
 		void loadAudits();
+	}, [loadAudits]);
 
+	useEffect(() => {
 		void loadStats();
-
-		//void loadTrend();
-
-		//void loadSatisfactionTrend();
-	}, []);
+	}, [loadStats]);
 
 	useEffect (() => {
 		void loadQualityTrend();
 
 		void loadTopQuestions();
 	}, [trendDays]);
-
-	useEffect(() => {
-		void loadAudits();
-
-		void loadStats();
-	},[statusFilter]
-		 );
-
-	useEffect(() => {
-		void loadAudits();
-	}, [
-		currentPage,
-		pageSize,
-	]);
 
 	useEffect(() => {
 		void loadAIQualityMetrics();
@@ -541,6 +607,17 @@ function AdminAuditPage() {
 		loadAIQualityAnalysis,
 		trendDays,
 	],);
+
+	useEffect(() => {
+		void loadPromptVersionQuality();
+	},
+	[
+		loadPromptVersionQuality,
+	],);
+
+	useEffect(() => {
+		void loadContextQuality();
+	},[loadContextQuality]);
 	
 	const qualityTrendColumns:
 		TableColumnsType<
@@ -612,6 +689,182 @@ function AdminAuditPage() {
 						{" / "}
 						{record.total_queries}
 					</Typography.Text>
+				),
+			},
+		];
+
+	const promptVersionColumns:
+		TableColumnsType<
+			PromptVersionQualityItem
+		> = [
+			{
+				title: "Prompt版本",
+				dataIndex: "prompt_version",
+				key: "prompt_version",
+				fixed: "left",
+				width: 180,
+				render: (
+					value: string,
+				) => (
+					<Tag color="blue">
+						{value}
+					</Tag>
+				),
+			},
+			{
+				title: "查询数",
+				dataIndex: "query_count",
+				key: "query_count",
+				width: 90,
+			},
+			{
+				title: "首次成功率",
+				dataIndex: "first_try_success_rate",
+				key: "first_try_success_rate",
+				width: 120,
+				render: (
+					value: number,
+					record,
+				) => (
+					<span>
+						{value.toFixed(2)}
+						{"% "}
+						<Typography.Text
+							type="secondary"
+						>
+							(
+							{
+								record
+								.first_try_success_count
+							}
+							/
+							{record.query_count}
+							)
+						</Typography.Text>
+					</span>
+				),
+			},
+			{
+				title: "修复触发率",
+				dataIndex: "repair_trigger_rate",
+				key: "repair_trigger_rate",
+				width: 120,
+				render: (
+					value: number,record,
+				) => (
+					<span>
+						{value.toFixed(2)}
+						{"% "}
+						<Typography.Text
+							type="secondary"
+						>
+							(
+							{
+								record
+								.repair_triggered_count
+							}
+							/
+							{record.query_count}
+							)
+						</Typography.Text>
+					</span>
+				),
+			},
+			{
+				title: "修复成功率",
+				dataIndex: "repair_success_rate",
+				key: "repair_success_rate",
+				width: 120,
+				render: (
+					value: number,
+					record,
+				) => (
+					<span>
+						{value.toFixed(2)}
+						{"% "}
+						<Typography.Text
+							type="secondary"
+						>
+							(
+							{
+								record
+								.repair_success_count
+							}
+							/
+							{
+								record
+								.repair_triggered_count
+							}
+							)
+						</Typography.Text>
+					</span>
+				),
+			},
+			{
+				title: "最终成功率",
+				dataIndex: "final_success_rate",
+				key: "final_success_rate",
+				width: 120,
+				render: (
+					value: number,
+					record,
+				) => (
+					<span>
+						{value.toFixed(2)}
+						{"% "}
+						<Typography.Text
+							type="secondary"
+						>
+							(
+							{
+								record
+								.final_success_count
+							}
+							/
+							{record.query_count}
+							)
+						</Typography.Text>
+					</span>
+				),
+			},
+			{
+				title: "平均修复次数",
+				dataIndex: "average_repair_count",
+				key: "average_repair_count",
+				width: 120,
+				render: (
+					value: number,
+				) => value.toFixed(2),
+			},
+			{
+				title: "平均Tokens",
+				dataIndex: "average_total_tokens",
+				key: "average_total_tokens",
+				width: 120,
+				render: (
+					value: number,
+				) =>
+				value.toLocaleString(
+					undefined,
+					{
+						maximumFractionDigits: 2,
+					}
+				),
+			},
+			{
+				title: "Token样本",
+				dataIndex: "token_sample_count",
+				key: "token_sample_count",
+				width: 110,
+				render: (
+					value: number,
+					record,
+				) => (
+					<span>
+						{value}
+						{" / "}
+						{record.query_count}
+					</span>
 				),
 			},
 		];
@@ -822,6 +1075,49 @@ function AdminAuditPage() {
 		},
 
 		{
+			title: "Prompt版本",
+			key: "generation_prompt_version",
+			width: 180,
+			render: (
+				_: unknown,
+				record: SQLAudit,
+			) => {
+				if (!record.generation_prompt_version) {
+					return (
+						<Typography.Text
+							type="secondary"
+						>
+							未统计
+						</Typography.Text>
+					);
+				}
+
+				return (
+					<Space
+						direction="vertical"
+						size={2}
+					>
+						<Tag color="blue">
+							{
+								record.generation_prompt_version
+							}
+						</Tag>
+
+						{record.repair_prompt_version
+							? (
+								<Tag color="orange">
+									{
+										record.repair_prompt_version
+									}
+								</Tag>
+							)
+							: null}
+					</Space>
+				);
+			},
+		},
+
+		{
 			title: "SQL",
 			render: (
 				_: unknown,
@@ -877,15 +1173,19 @@ function AdminAuditPage() {
 								|| topQuestionsLoading
 								|| aiQualityLoading
 								|| qualityAnalysisLoading
+								|| promptVersionQualityLoading
+								|| contextQualityLoading
 						}
 						onClick={() => {
-							void loadAudits()
+							void loadAudits();
 							void loadStats();
 							void loadQualityTrend();
 
 							void loadTopQuestions();
 							void loadAIQualityMetrics();
 							void loadAIQualityAnalysis(trendDays);
+							void loadPromptVersionQuality();
+							void loadContextQuality();
 						}
 
 						}
@@ -1343,6 +1643,243 @@ function AdminAuditPage() {
 					</Typography.Text>
 					)}
 				</Skeleton>
+			</Card>
+
+			<Card
+				title="多轮上下文质量"
+				loading={contextQualityLoading}
+				style={{
+					marginBottom: 16,
+				}}
+			>
+				{contextQuality &&
+					contextQuality.total_versioned_queries > 0 ? (
+					<>
+						<Typography.Paragraph
+							type="secondary"
+						>
+							已统计{" "}
+							{contextQuality.total_versioned_queries}
+							{" "}条具有上下文审计信息的查询。
+						</Typography.Paragraph>
+
+						<Row gutter={[16, 16]}>
+							{/* 上下文尝试率 */}
+							<Col xs={24} sm={12} lg={8}>
+								<Card
+									size="small"
+									variant="outlined"
+								>
+									<Statistic
+										title="上下文尝试率"
+										value={contextQuality.context_attempt_rate}
+										precision={2}
+										suffix="%"
+									/>
+
+									<Typography.Text
+										type="secondary"
+									>
+										{contextQuality.context_attempted_count}
+										{" / "}
+										{contextQuality.total_versioned_queries}
+										{" 次查询"}
+									</Typography.Text>
+								</Card>
+							</Col>
+
+							{/* 上下文实际使用率 */}
+							<Col xs={24} sm={12} lg={8}>
+								<Card
+									size="small"
+									variant="outlined"
+								>
+									<Statistic
+										title="上下文实际使用率"
+										value={contextQuality.context_used_rate}
+										precision={2}
+										suffix="%"
+									/>
+
+									<Typography.Text
+										type="secondary"
+									>
+										{contextQuality.context_used_count}
+										{" / "}
+										{contextQuality.context_attempted_count}
+										{" 次解析"}
+									</Typography.Text>
+								</Card>
+							</Col>
+
+							{/* 上下文查询成功率 */}
+							<Col xs={24} sm={12} lg={8}>
+								<Card
+									size="small"
+									variant="outlined"
+								>
+									<Statistic
+										title="上下文查询成功率"
+										value={contextQuality.context_success_rate}
+										precision={2}
+										suffix="%"
+										styles={{
+											content: {
+												color: "#3f8600",
+											},
+										}}
+									/>
+
+									<Typography.Text
+										type="secondary"
+									>
+										{contextQuality.context_success_count}
+										{" / "}
+										{contextQuality.context_used_count}
+										{" 次查询"}
+									</Typography.Text>
+								</Card>
+							</Col>
+
+							{/* 非上下文查询成功率 */}
+							<Col xs={24} sm={12} lg={8}>
+								<Card
+									size="small"
+									variant="outlined"
+								>
+									<Statistic
+										title="非上下文查询成功率"
+										value={contextQuality.non_context_success_rate}
+										precision={2}
+										suffix="%"
+									/>
+
+									<Typography.Text
+										type="secondary"
+									>
+										{contextQuality.non_context_success_count}
+										{" / "}
+										{contextQuality.total_versioned_queries - 
+											contextQuality.context_used_count}
+										{" 次查询"}
+									</Typography.Text>
+								</Card>
+							</Col>
+
+							{/* 平均 Context Tokens */}
+							<Col xs={24} sm={12} lg={8}>
+								<Card
+									size="small"
+									variant="outlined"
+								>
+									<Statistic
+										title="平均 Context Tokens"
+										value={contextQuality.average_context_tokens}
+										precision={2}
+									/>
+
+									<Typography.Text
+										type="secondary"
+									>
+										{contextQuality.context_token_sample_count}
+										{" 条 Token 样本"}
+									</Typography.Text>
+								</Card>
+							</Col>
+
+							{/* 平均引用消息数 */}
+							<Col xs={24} sm={12} lg={8}>
+								<Card
+									size="small"
+									variant="outlined"
+								>
+									<Statistic
+										title="平均引用消息数"
+										value={contextQuality.average_context_message_count}
+										precision={2}
+									/>
+
+									<Typography.Text
+										type="secondary"
+									>
+										每次实际使用上下文的查询
+									</Typography.Text>
+								</Card>
+							</Col>
+						</Row>
+
+						<Typography.Paragraph
+							type="secondary"
+							style={{
+								marginTop: 16,
+								marginBottom: 0,
+							}}
+						>
+							说明：上下文尝试率表示存在历史并调用了解析器比例；
+							实际使用率表示解析后确实继承历史的比例。
+							平均Context Tokens仅统计尝试解析的查询。
+						</Typography.Paragraph>
+					</>
+				) : (
+				<Typography.Text
+					type="secondary"
+				>
+					暂无上下文审计数据，请先完成新的AI查询。
+				</Typography.Text>
+				)}
+			</Card>
+
+			<Card
+				title="Prompt版本质量对比"
+				loading={
+					promptVersionQualityLoading
+				}
+				style={{
+					marginBottom: 16,
+				}}
+			>
+				{promptVersionQuality
+					&& promptVersionQuality
+				.versions.length > 0 ? (
+					<>
+						<Typography.Paragraph
+							type="secondary"
+						>
+							已统计
+							{" "}
+							{
+								promptVersionQuality
+								.total_version_queries
+							}
+							{" "}
+							条带Prompt
+							版本信息的查询记录。
+						</Typography.Paragraph>
+						<Table<
+							PromptVersionQualityItem
+						>
+							rowKey="prompt_version"
+							size="small"
+							columns={
+								promptVersionColumns
+							}
+							dataSource={
+								promptVersionQuality
+								.versions
+							}
+							pagination={false}
+							scroll={{
+								x:1200,
+							}}
+						/>
+					</>
+				) : (
+					<Typography.Text
+						type="secondary"
+					>
+						暂无Prompt版本质量数据
+					</Typography.Text>
+				)}
 			</Card>
 
 			<Card
@@ -1805,7 +2342,7 @@ function AdminAuditPage() {
 								name: "满意率",
 								min: 0,
 								max: 100,
-								positon: "right",
+								position: "right",
 								axisLabel: {
 									formatter:
 										"{value}%",
@@ -2048,16 +2585,21 @@ function AdminAuditPage() {
 					onSearch={() => {
 						setCurrentPage(1);
 
-						void loadAudits();
+						setAppliedKeyword(keyword.trim());
 
-						void loadStats();
 					}}
 				/>
 				
 				<Radio.Group
 					value={statusFilter}
 					onChange={(event) => {
-						setStatusFilter(event.target.value);
+						setStatusFilter(
+							event.target.value as
+							| "all"
+								| "success"
+								| "failed",
+						);
+						setCurrentPage(1);
 
 					}}
 				>
@@ -2082,9 +2624,8 @@ function AdminAuditPage() {
 
 				<Button
 					onClick={() => {
-						void loadAudits();
-
-						void loadStats();
+						setCurrentPage(1);
+						setAppliedKeyword(keyword.trim());
 					}}
 				>
 					查询
@@ -2093,10 +2634,9 @@ function AdminAuditPage() {
 				<Button
 					onClick={() => {
 						setKeyword("");
+						setAppliedKeyword("");
 						setStatusFilter("all");
-						void loadAudits();
-
-						void loadStats();
+						setCurrentPage(1);
 					}}
 				>
 					重置
@@ -2183,6 +2723,179 @@ function AdminAuditPage() {
 					"历史记录无问题信息"
 					}
 				</div>
+
+				<Typography.Title
+					level={5}
+					style={{
+						marginTop: 16,
+					}}
+				>
+					上下文解析
+				</Typography.Title>
+
+				<div
+					style={{
+						padding: 12,
+						marginBottom: 16,
+						background: "#fafafa",
+						border: "1px solid #d9d9d9",
+						borderRadius: 6,
+					}}
+				>
+					{selectedAudit
+						?.context_attempted
+						== null ? (
+							<Typography.Text
+								type="secondary"
+							>
+								该历史记录没有上下文审计信息。
+							</Typography.Text>
+						) : (
+							<>
+								<div
+									style={{
+										marginBottom: 8,
+									}}
+								>
+									<Typography.Text
+										type="secondary"
+									>
+										解析状态：
+									</Typography.Text>
+
+									{selectedAudit
+										.context_used ? (
+											<Tag
+												color="green"
+												style={{
+												marginLeft: 8,
+												}}
+											>
+												已使用上下文
+											</Tag>
+										) : selectedAudit
+										.context_attempted ? (
+											<Tag
+												color="blue"
+												style={{
+													marginLeft: 8,
+												}}
+											>
+												已解析，未继承
+											</Tag>
+										) : (
+										<Tag
+											style={{
+												marginLeft: 8,
+											}}
+										>
+											无历史消息
+										</Tag>
+										)}
+								</div>
+
+								<div
+									style={{
+										marginBottom: 8,
+									}}
+								>
+									<Typography.Text
+										type="secondary"
+									>
+										解析后问题：
+									</Typography.Text>
+
+									<div
+										style={{
+											marginTop: 4,
+											whiteSpace: "pre-wrap",
+										}}
+									>
+										{selectedAudit
+											.resolved_question
+												?? selectedAudit.question}
+									</div>
+								</div>
+
+								<div
+									style={{
+										marginBottom: 8,
+									}}
+								>
+									<Typography.Text
+										type="secondary"
+									>
+										引用历史消息：
+									</Typography.Text>
+
+									<Typography.Text
+										strong
+										style={{
+											marginLeft: 8,
+										}}
+									>
+										{selectedAudit
+											.context_message_count
+												?? 0}
+									</Typography.Text>
+								</div>
+
+								<div
+									style={{
+										marginBottom: 8,
+									}}
+								>
+									<Typography.Text
+										type="secondary"
+									>
+										context Prompt:
+									</Typography.Text>
+									<Tag
+										color="purple"
+										style={{
+											marginLeft: 8,
+										}}
+									>
+										{selectedAudit
+											.context_prompt_version
+												?? "未记录"}
+									</Tag>
+								</div>
+
+								<div
+									style={{
+										marginBottom: 8,
+									}}
+								>
+									<Typography.Text
+										type="secondary"
+									>
+										Context Tokens:
+									</Typography.Text>
+									<Typography.Text
+										style={{
+											marginLeft: 8,
+										}}
+									>
+										Prompt
+										{" "}
+										{selectedAudit
+											.context_prompt_tokens
+												?? 0}
+										{", Completion "}
+										{selectedAudit
+											.context_completion_tokens
+												?? 0}
+										{", Total "}
+										{selectedAudit
+											.context_total_tokens
+												?? 0}
+									</Typography.Text>
+								</div>
+							</>
+						)}
+				</div>
+								
 
 				<Typography.Title
 					level={5}
@@ -2484,6 +3197,132 @@ function AdminAuditPage() {
 									</div>
 							</>
 					)}
+				</div>
+
+				<Typography.Title
+					level={5}
+					style={{
+						marginTop: 16,
+					}}
+				>
+					Prompt版本
+				</Typography.Title>
+
+				<div
+					style={{
+						padding: 12,
+						marginBottom: 16,
+						background: "#fafafa",
+						border: "1px solid #d9d9d9",
+						borderRadius: 6,
+					}}
+				>
+					<div
+						style={{
+							marginBottom: 8,
+						}}
+					>
+						<Typography.Text
+							type="secondary"
+						>
+							SQL生成：
+						</Typography.Text>
+
+						{selectedAudit
+							?.generation_prompt_version
+								? (
+									<Tag
+										color="blue"
+										style={{
+											marginLeft: 8,
+										}}
+									>
+										{
+											selectedAudit.generation_prompt_version
+										}
+									</Tag>
+								)
+								: (
+									<Typography.Text
+										type="secondary"
+										style={{
+											marginLeft: 8,
+										}}
+									>
+										未统计
+									</Typography.Text>
+								)}
+					</div>
+
+					<div
+						style={{
+							marginBottom: 8,
+						}}
+					>
+						<Typography.Text
+							type="secondary"
+						>
+							SQL修复：
+						</Typography.Text>
+
+						{selectedAudit
+							?.repair_prompt_version
+								? (
+									<Tag
+										color="orange"
+										style={{
+											marginLeft: 8,
+										}}
+									>
+										{
+											selectedAudit.repair_prompt_version
+										}
+									</Tag>
+								)
+								: (
+									<Typography.Text
+										type="secondary"
+										style={{
+											marginLeft: 8,
+										}}
+									>
+										未触发修复
+									</Typography.Text>
+								)}
+					</div>
+
+					<div>
+						<Typography.Text
+							type="secondary"
+						>
+							结果总结：
+						</Typography.Text>
+							
+							{selectedAudit
+								?.summary_prompt_version
+									? (
+										<Tag
+											color="green"
+											style={{
+												marginLeft: 8,
+											}}
+										>
+											{
+												selectedAudit.summary_prompt_version
+											}
+										</Tag>
+									)
+									: (
+										<Typography.Text
+											type="secondary"
+											style={{
+												marginLeft: 8,
+											}}
+										>
+											未执行总结
+										</Typography.Text>
+									)}
+					</div>
 				</div>
 
 				<Typography.Title

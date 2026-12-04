@@ -16,6 +16,7 @@ class SQLAuditHistoryResponse(BaseModel):
     error_message: str | None
     created_at: datetime
 
+
 class SQLAuditResponse(BaseModel):
     id: int
     user_id: int
@@ -31,6 +32,17 @@ class SQLAuditResponse(BaseModel):
     completion_tokens: int | None = None
     total_tokens: int | None = None
     repair_count: int = 0
+    generation_prompt_version: str | None = None
+    repair_prompt_version: str | None = None
+    summary_prompt_version: str | None = None
+    resolved_question: str | None =None
+    context_attempted: bool | None = None
+    context_used: bool | None = None
+    context_message_count: int | None = None
+    context_prompt_version: str | None =None
+    context_prompt_tokens: int | None = None
+    context_completion_tokens: int | None = None
+    context_total_tokens: int | None = None
     selected_tables: str | None = None
     selected_table_count: int | None = None
     chema_fallback_used: bool | None = None
@@ -62,9 +74,11 @@ class SQLAuditTrendItem(BaseModel):
     date: str
     count: int
 
+
 class SatisfactionTrendItem(BaseModel):
     date: str
     satisfaction_rate: float
+
 
 class AuditQualityTrendItem(BaseModel):
     date: str
@@ -73,14 +87,17 @@ class AuditQualityTrendItem(BaseModel):
     dislike_count: int
     satisfaction_rate: float | None
 
+
 class TopQuestionItem(BaseModel):
     question: str
     count: int
+
 
 class RepairCountDistribution(BaseModel):
     no_repair: int = 0
     repaired_once: int = 0
     repaired_twice: int = 0
+
 
 class AIQualityMetricsResponse(BaseModel):
     total_queries: int
@@ -101,6 +118,7 @@ class AIQualityMetricsResponse(BaseModel):
 
     repair_count_distribution: RepairCountDistribution
 
+
 class AIQualityDailyTrendItem(BaseModel):
     date: str
     total_queries: int
@@ -111,6 +129,7 @@ class AIQualityDailyTrendItem(BaseModel):
 
     average_total_tokens: float
     token_sample_count: int
+
 
 class AISchemaQualityAnalysis(BaseModel):
     fallback_count: int
@@ -123,18 +142,56 @@ class AISchemaQualityAnalysis(BaseModel):
 
     average_selected_table_count: float
 
+
 class AITokenQualityAnalysis(BaseModel):
     first_try_average_tokens: float
     repaired_once_average_tokens: float
     repaired_twice_average_tokens: float
+
 
 class AIQualityAnalysisResponse(BaseModel):
     days: int
 
     daily_trend: list[AIQualityDailyTrendItem]
 
-    schema_analysis: (AISchemaQualityAnalysis)
+    schema_analysis: AISchemaQualityAnalysis
 
-    token_analysis: (AITokenQualityAnalysis)
+    token_analysis: AITokenQualityAnalysis
+
+
+class PromptVersionQualityItem(BaseModel):
+    prompt_version: str
+    query_count: int
+    first_try_success_count: int
+    first_try_success_rate: float
+    repair_triggered_count: int
+    repair_trigger_rate: float
+    repair_success_count: int
+    repair_success_rate: float
+    final_success_count: int
+    final_success_rate: float
+    average_repair_count: float
+    average_total_tokens: float
+    token_sample_count: int
+
+
+class PromptVersionQualityResponse(BaseModel):
+    total_versioned_queries: int
+    versions: list[PromptVersionQualityItem]
+
+
+class ContextQualityMetricsResponse(BaseModel):
+    total_versioned_queries: int
+    context_attempted_count: int
+    context_attempt_rate: float
+    context_used_count: int
+    context_used_rate: float
+    context_success_count: int
+    context_success_rate: float
+    non_context_success_count: int
+    non_context_success_rate: float
+    average_context_tokens: float
+    context_token_sample_count: int
+    average_context_message_count: float
 
 

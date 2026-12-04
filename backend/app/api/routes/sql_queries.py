@@ -25,6 +25,9 @@ from app.schemas.sql_audit import (
     AISchemaQualityAnalysis,
     AITokenQualityAnalysis,
     AuditQualityTrendItem,
+    ContextQualityMetricsResponse,
+    PromptVersionQualityItem,
+    PromptVersionQualityResponse,
     RepairCountDistribution,
     SatisfactionTrendItem,
     SQLAuditHistoryResponse,
@@ -57,6 +60,7 @@ def save_audit(
 ) -> None:
     db.add(audit)
     db.commit()
+
 
 def calculate_rate(
     numerator: int,
@@ -206,13 +210,7 @@ def get_my_sql_history(
     )
 
     audits = list(db.scalars(statement).all())
-    return [
-        SQLAuditHistoryResponse
-        .model_validate(
-            audit
-        )
-        for audit in audits
-    ]
+    return [SQLAuditHistoryResponse.model_validate(audit) for audit in audits]
 
 
 @router.get(
@@ -270,6 +268,17 @@ def get_all_sql_history(
             completion_tokens=audit.completion_tokens,
             total_tokens=audit.total_tokens,
             repair_count=audit.repair_count,
+            generation_prompt_version=audit.generation_prompt_version,
+            repair_prompt_version=audit.repair_prompt_version,
+            summary_prompt_version=audit.summary_prompt_version,
+            resolved_question=audit.resolved_question,
+            context_attempted=audit.context_attempted,
+            context_used=audit.context_used,
+            context_message_count=audit.context_message_count,
+            context_prompt_version=audit.context_prompt_version,
+            context_prompt_tokens=audit.context_prompt_tokens,
+            context_completion_tokens=audit.context_completion_tokens,
+            context_total_tokens=audit.context_total_tokens,
             selected_tables=audit.selected_tables,
             selected_table_count=audit.selected_table_count,
             schema_fallback_used=audit.schema_fallback_used,
@@ -357,65 +366,49 @@ def get_sql_audit_stats(
 
     failure_rate = failure_count / total * 100 if total > 0 else 0.0
 
-    feedback_statement = (select(
-        func.coalesce(
-            func.sum(
-                case(
-                    (
-                        QueryFeedback.feedback_type
-                        == FeedbackType.LIKE,
-                        1,
-                    ),
-                    else_=0,
-                )
+    feedback_statement = (
+        select(
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            QueryFeedback.feedback_type == FeedbackType.LIKE,
+                            1,
+                        ),
+                        else_=0,
+                    )
+                ),
+                0,
             ),
-            0,
-        ),
-        func.coalesce(
-            func.sum(
-                case(
-                    (
-                        QueryFeedback.feedback_type
-                        == FeedbackType.DISLIKE,
-                        1,
-                    ),
-                    else_=0,
-                )
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            QueryFeedback.feedback_type == FeedbackType.DISLIKE,
+                            1,
+                        ),
+                        else_=0,
+                    )
+                ),
+                0,
             ),
-            0,
-        ),
-    )
-        .select_from(
-            QueryFeedback
         )
+        .select_from(QueryFeedback)
         .join(
             ChatMessage,
-            ChatMessage.id
-            == QueryFeedback.message_id,
+            ChatMessage.id == QueryFeedback.message_id,
         )
     )
 
-    feedback_row = db.execute(
-        feedback_statement
-    ).one()
+    feedback_row = db.execute(feedback_statement).one()
 
-    like_count = int(
-        feedback_row[0] or 0
-    )
+    like_count = int(feedback_row[0] or 0)
 
-    dislike_count = int(
-        feedback_row[1] or 0
-    )
+    dislike_count = int(feedback_row[1] or 0)
 
-    feedback_total = (
-        like_count + dislike_count
-    )
+    feedback_total = like_count + dislike_count
 
-    satisfaction_rate = (
-        like_count / feedback_total * 100
-        if feedback_total > 0
-        else 0.0
-    )
+    satisfaction_rate = like_count / feedback_total * 100 if feedback_total > 0 else 0.0
 
     return SQLAuditStatsResponse(
         total=total,
@@ -426,8 +419,9 @@ def get_sql_audit_stats(
         avg_execution_time_ms=round(avg_execution_time_ms, 3),
         like_count=like_count,
         dislike_count=dislike_count,
-        satisfaction_rate=round(satisfaction_rate,2),
+        satisfaction_rate=round(satisfaction_rate, 2),
     )
+
 
 @router.get(
     "/admin/trend",
@@ -458,11 +452,7 @@ def get_sql_audit_trend(
         """
     )
 
-    rows = (
-        db.execute(statement)
-        .mappings()
-        .all()
-    )
+    rows = db.execute(statement).mappings().all()
 
     return [
         SQLAuditTrendItem(
@@ -471,6 +461,7 @@ def get_sql_audit_trend(
         )
         for row in rows
     ]
+
 
 @router.get(
     "/admin/satisfaction-trend",
@@ -524,11 +515,7 @@ def get_satisfaction_trend(
         """
     )
 
-    rows = (
-        db.execute(statement)
-        .mappings()
-        .all()
-    )
+    rows = db.execute(statement).mappings().all()
 
     result = []
 
@@ -537,25 +524,21 @@ def get_satisfaction_trend(
         dislike_count = row["dislike_count"] or 0
         total = like_count + dislike_count
 
-        rate = (like_count / total * 100
-                if total > 0
-                else 0
-               )
+        rate = like_count / total * 100 if total > 0 else 0
 
         result.append(
             SatisfactionTrendItem(
                 date=row["date"],
-                satisfaction_rate=round(rate,2),
+                satisfaction_rate=round(rate, 2),
             )
         )
 
     return result
 
+
 @router.get(
     "/admin/quality-trend",
-    response_model=list[
-        AuditQualityTrendItem
-    ],
+    response_model=list[AuditQualityTrendItem],
 )
 def get_audit_quality_trend(
     db: DatabaseSession,
@@ -570,43 +553,26 @@ def get_audit_quality_trend(
 ) -> list[AuditQualityTrendItem]:
     end_date = datetime.now(timezone.utc).date()
 
-    start_date = (
-        end_date - timedelta(days=days-1)
-    )
+    start_date = end_date - timedelta(days=days - 1)
 
-    start_date_text = (start_date.isoformat())
-    query_date = func.date(
-        SQLAudit.created_at
-    )
-    query_statement =(
+    start_date_text = start_date.isoformat()
+    query_date = func.date(SQLAudit.created_at)
+    query_statement = (
         select(
             query_date.label("date"),
-            func.count(SQLAudit.id)
-            .label("query_count"),
+            func.count(SQLAudit.id).label("query_count"),
         )
-        .where(
-            query_date >= start_date_text
-        )
-        .group_by(
-            query_date
-        )
+        .where(query_date >= start_date_text)
+        .group_by(query_date)
     )
 
-    query_rows = (
-        db.execute(query_statement)
-        .mappings()
-        .all()
-    )
+    query_rows = db.execute(query_statement).mappings().all()
 
     query_count_map = {
-        str(row["date"]):
-        int(row["query_count"] or 0 )
-        for row in query_rows
+        str(row["date"]): int(row["query_count"] or 0) for row in query_rows
     }
 
-    message_date = func.date(
-        ChatMessage.created_at
-    )
+    message_date = func.date(ChatMessage.created_at)
 
     feedback_statement = (
         select(
@@ -615,10 +581,7 @@ def get_audit_quality_trend(
                 func.sum(
                     case(
                         (
-                            QueryFeedback
-                            .feedback_type
-                            == FeedbackType
-                            .LIKE,
+                            QueryFeedback.feedback_type == FeedbackType.LIKE,
                             1,
                         ),
                         else_=0,
@@ -630,10 +593,7 @@ def get_audit_quality_trend(
                 func.sum(
                     case(
                         (
-                            QueryFeedback
-                            .feedback_type
-                            == FeedbackType
-                            .DISLIKE,
+                            QueryFeedback.feedback_type == FeedbackType.DISLIKE,
                             1,
                         ),
                         else_=0,
@@ -644,20 +604,13 @@ def get_audit_quality_trend(
         )
         .join(
             ChatMessage,
-            ChatMessage.id
-            == QueryFeedback.message_id,
+            ChatMessage.id == QueryFeedback.message_id,
         )
-        .where(
-            message_date >= start_date_text
-        )
+        .where(message_date >= start_date_text)
         .group_by(message_date)
     )
 
-    feedback_rows = (
-        db.execute(feedback_statement)
-        .mappings()
-        .all()
-    )
+    feedback_rows = db.execute(feedback_statement).mappings().all()
 
     feedback_map = {
         str(row["date"]): {
@@ -670,23 +623,21 @@ def get_audit_quality_trend(
     result: list[AuditQualityTrendItem] = []
 
     for day_offset in range(days):
-        current_date = (start_date + timedelta(days=day_offset))
-        date_text = (current_date.isoformat())
-        feedback_counts = (feedback_map.get(
+        current_date = start_date + timedelta(days=day_offset)
+        date_text = current_date.isoformat()
+        feedback_counts = feedback_map.get(
             date_text,
             {
                 "like_count": 0,
                 "dislike_count": 0,
             },
-        ))
+        )
 
-        like_count = (feedback_counts["like_count"])
-        dislike_count = (feedback_counts["dislike_count"])
-        feedback_total = (like_count + dislike_count)
+        like_count = feedback_counts["like_count"]
+        dislike_count = feedback_counts["dislike_count"]
+        feedback_total = like_count + dislike_count
         satisfaction_rate = (
-            round(like_count / feedback_total * 100, 2)
-            if feedback_total > 0
-            else None
+            round(like_count / feedback_total * 100, 2) if feedback_total > 0 else None
         )
 
         result.append(
@@ -705,6 +656,7 @@ def get_audit_quality_trend(
         )
 
     return result
+
 
 @router.get(
     "/admin/top-questions",
@@ -730,7 +682,7 @@ def get_top_questions(
 ) -> list[TopQuestionItem]:
     end_date = datetime.now(timezone.utc).date()
 
-    start_date = end_date - timedelta(days= days-1)
+    start_date = end_date - timedelta(days=days - 1)
 
     question_date = func.date(SQLAudit.created_at)
 
@@ -754,11 +706,7 @@ def get_top_questions(
         .limit(limit)
     )
 
-    rows = (
-        db.execute(statement)
-        .mappings()
-        .all()
-    )
+    rows = db.execute(statement).mappings().all()
 
     return [
         TopQuestionItem(
@@ -768,170 +716,102 @@ def get_top_questions(
         for row in rows
     ]
 
+
 @router.get(
     "/admin/ai-quality",
-    response_model=(
-        AIQualityMetricsResponse
-    ),
+    response_model=(AIQualityMetricsResponse),
 )
 def get_ai_quality_metrics(
     db: DatabaseSession,
     _admin_user: AdminUser,
 ) -> AIQualityMetricsResponse:
-    ai_query_filter = (
-        SQLAudit.question.is_not(None)
-    )
+    ai_query_filter = SQLAudit.question.is_not(None)
 
-    aggregate_statement = (
-        select(
-            func.count(
-                SQLAudit.id
-            ).label("total_queries"),
-            func.coalesce(
-                func.sum(
-                    case(
-                        (
-                            (
-                                SQLAudit
-                                .execution_success
-                                .is_(True)
-                            )
-                            & (
-                                SQLAudit
-                                .repair_count
-                                == 0
-                            ),
-                            1,
-                        ),
-                        else_=0,
-                    )
-                ),
-                0,
-            ).label("first_try_success_count"),
+    aggregate_statement = select(
+        func.count(SQLAudit.id).label("total_queries"),
+        func.coalesce(
+            func.sum(
+                case(
+                    (
+                        (SQLAudit.execution_success.is_(True))
+                        & (SQLAudit.repair_count == 0),
+                        1,
+                    ),
+                    else_=0,
+                )
+            ),
+            0,
+        ).label("first_try_success_count"),
+        func.coalesce(
+            func.sum(
+                case(
+                    (
+                        SQLAudit.repair_count > 0,
+                        1,
+                    ),
+                    else_=0,
+                )
+            ),
+            0,
+        ).label("repair_triggered_count"),
+        func.coalesce(
+            func.sum(
+                case(
+                    (
+                        (SQLAudit.repair_count > 0)
+                        & (SQLAudit.execution_success.is_(True)),
+                        1,
+                    ),
+                    else_=0,
+                )
+            ),
+            0,
+        ).label("repair_success_count"),
+        func.coalesce(
+            func.sum(
+                case(
+                    (
+                        SQLAudit.execution_success.is_(True),
+                        1,
+                    ),
+                    else_=0,
+                )
+            ),
+            0,
+        ).label("final_success_count"),
+        func.coalesce(
+            func.avg(SQLAudit.repair_count),
+            0.0,
+        ).label("average_repair_count"),
+    ).where(ai_query_filter)
 
-            func.coalesce(
-                func.sum(
-                    case(
-                        (
-                            SQLAudit
-                            .repair_count
-                            > 0,
-                            1,
-                        ),
-                        else_=0,
-                    )
-                ),
-                0,
-            ).label("repair_triggered_count"),
+    aggregate_result = db.execute(aggregate_statement).one()
 
-            func.coalesce(
-                func.sum(
-                    case(
-                        (
-                            (
-                                SQLAudit
-                                .repair_count
-                                > 0
-                            )
-                            & (
-                                SQLAudit
-                                .execution_success
-                                .is_(True)
-                            ),
-                            1,
-                        ),
-                        else_=0,
-                    )
-                ),
-                0,
-            ).label("repair_success_count"),
+    total_queries = int(aggregate_result.total_queries or 0)
 
-            func.coalesce(
-                func.sum(
-                    case(
-                        (
-                            SQLAudit
-                            .execution_success
-                            .is_(True),
-                            1,
-                        ),
-                        else_=0,
-                    )
-                ),
-                0,
-            ).label("final_success_count"),
+    first_try_success_count = int(aggregate_result.first_try_success_count or 0)
 
-            func.coalesce(
-                func.avg(
-                    SQLAudit
-                    .repair_count
-                ),
-                0.0,
-            ).label("average_repair_count"),
-        )
-        .where(ai_query_filter)
-    )
+    repair_triggered_count = int(aggregate_result.repair_triggered_count or 0)
 
-    aggregate_result = (
-        db.execute(aggregate_statement).one()
-    )
+    repair_success_count = int(aggregate_result.repair_success_count or 0)
 
-    total_queries = int(
-        aggregate_result
-        .total_queries
-        or 0
-    )
-
-    first_try_success_count = int(
-        aggregate_result
-        .first_try_success_count
-        or 0
-    )
-
-    repair_triggered_count = int(
-        aggregate_result
-        .repair_triggered_count
-        or 0
-    )
-
-    repair_success_count = int(
-        aggregate_result
-        .repair_success_count
-        or 0
-    )
-
-    final_success_count = int(
-        aggregate_result
-        .final_success_count
-        or 0
-    )
+    final_success_count = int(aggregate_result.final_success_count or 0)
 
     average_repair_count = round(
-        float(
-            aggregate_result
-            .average_repair_count
-            or 0.0
-        ),
+        float(aggregate_result.average_repair_count or 0.0),
         2,
     )
 
     distribution_statement = (
         select(
             SQLAudit.repair_count,
-            func.count(
-                SQLAudit.id
-            ).label("query_count"),
+            func.count(SQLAudit.id).label("query_count"),
         )
         .where(ai_query_filter)
         .group_by(SQLAudit.repair_count)
     )
 
-    distribution_rows = (
-        db.execute(
-            distribution_statement
-        )
-        .all()
-    )
+    distribution_rows = db.execute(distribution_statement).all()
 
     distribution_map = {
         int(repair_count or 0): int(query_count or 0)
@@ -941,69 +821,65 @@ def get_ai_quality_metrics(
         ) in distribution_rows
     }
 
-    return (
-        AIQualityMetricsResponse(
-            total_queries=total_queries,
-            first_try_success_count=first_try_success_count,
-            first_try_success_rate=(
-                calculate_rate(
-                    first_try_success_count,
-                    total_queries,
-                )
-            ),
-            repair_triggered_count=repair_triggered_count,
-            repair_trigger_rate=(
-                calculate_rate(
-                    repair_triggered_count,
-                    total_queries,
-                )
-            ),
-            repair_success_count=repair_success_count,
-            repair_success_rate=(
-                calculate_rate(
-                    repair_success_count,
-                    repair_triggered_count,
-                )
-            ),
-            final_success_count=final_success_count,
-            final_success_rate=(
-                calculate_rate(
-                    final_success_count,
-                    total_queries,
-                )
-            ),
-            average_repair_count=average_repair_count,
-            repair_count_distribution=(
-                RepairCountDistribution(
-                    no_repair=(
-                        distribution_map.get(
-                                  0,
-                                  0,
-                        )
-                    ),
-                    repaired_once=(
-                        distribution_map.get(
-                            1,
-                            0,
-                        )
-                    ),
-                    repaired_twice=(
-                        distribution_map.get(
-                            2,
-                            0,
-                        )
-                    ),
-                )
-            ),
-        )
-)
+    return AIQualityMetricsResponse(
+        total_queries=total_queries,
+        first_try_success_count=first_try_success_count,
+        first_try_success_rate=(
+            calculate_rate(
+                first_try_success_count,
+                total_queries,
+            )
+        ),
+        repair_triggered_count=repair_triggered_count,
+        repair_trigger_rate=(
+            calculate_rate(
+                repair_triggered_count,
+                total_queries,
+            )
+        ),
+        repair_success_count=repair_success_count,
+        repair_success_rate=(
+            calculate_rate(
+                repair_success_count,
+                repair_triggered_count,
+            )
+        ),
+        final_success_count=final_success_count,
+        final_success_rate=(
+            calculate_rate(
+                final_success_count,
+                total_queries,
+            )
+        ),
+        average_repair_count=average_repair_count,
+        repair_count_distribution=(
+            RepairCountDistribution(
+                no_repair=(
+                    distribution_map.get(
+                        0,
+                        0,
+                    )
+                ),
+                repaired_once=(
+                    distribution_map.get(
+                        1,
+                        0,
+                    )
+                ),
+                repaired_twice=(
+                    distribution_map.get(
+                        2,
+                        0,
+                    )
+                ),
+            )
+        ),
+    )
 
 
 @router.get(
     "/admin/ai-quality-analysis",
-    response_model=(
-        AIQualityAnalysisResponse
-    ),
+    response_model=(AIQualityAnalysisResponse),
 )
 def get_ai_quality_analysis(
     db: DatabaseSession,
@@ -1017,196 +893,108 @@ def get_ai_quality_analysis(
     }:
         raise HTTPException(
             status_code=400,
-            detail=(
-                "days仅支持7、30或90"
-            ),
+            detail=("days仅支持7、30或90"),
         )
 
-    start_date = (
-        datetime.now(timezone.utc).date()
-        - timedelta(
-            days=days - 1
-        )
-    )
+    start_date = datetime.now(timezone.utc).date() - timedelta(days=days - 1)
 
-    base_filter = (
-        SQLAudit.question.is_not(None)
-        & (
-            func.date(SQLAudit.created_at)
-            >= start_date.isoformat()
-        )
+    base_filter = SQLAudit.question.is_not(None) & (
+        func.date(SQLAudit.created_at) >= start_date.isoformat()
     )
 
     daily_statement = (
         select(
-            func.date(
-                SQLAudit.created_at
-            ).label(
-                "query_date"
-            ),
-            func.count(
-                SQLAudit.id
-            ).label(
-                "total_queries"
-            ),
+            func.date(SQLAudit.created_at).label("query_date"),
+            func.count(SQLAudit.id).label("total_queries"),
             func.coalesce(
                 func.sum(
                     case(
                         (
-                            (
-                                SQLAudit
-                                .execution_success
-                                .is_(True)
-                            )
-                            & (
-                                SQLAudit
-                                .repair_count
-                                == 0
-                            ),
+                            (SQLAudit.execution_success.is_(True))
+                            & (SQLAudit.repair_count == 0),
                             1,
                         ),
                         else_=0,
                     )
                 ),
                 0,
-            ).label(
-                "first_try_success_count"
-            ),
+            ).label("first_try_success_count"),
             func.coalesce(
                 func.sum(
                     case(
                         (
-                            SQLAudit
-                            .repair_count
-                            > 0,
+                            SQLAudit.repair_count > 0,
                             1,
                         ),
                         else_=0,
                     )
                 ),
                 0,
-            ).label(
-                "repair_triggered_count"
-            ),
+            ).label("repair_triggered_count"),
             func.coalesce(
                 func.sum(
                     case(
                         (
-                            SQLAudit
-                            .execution_success
-                            .is_(True),
+                            SQLAudit.execution_success.is_(True),
                             1,
                         ),
                         else_=0,
                     )
                 ),
                 0,
-            ).label(
-                "final_success_count"
-            ),
+            ).label("final_success_count"),
             func.coalesce(
-                func.avg(
-                    SQLAudit.total_tokens
-                ),
+                func.avg(SQLAudit.total_tokens),
                 0.0,
-            ).label(
-                "average_total_tokens"
-            ),
-            func.count(
-                SQLAudit.total_tokens
-            ).label(
-                "token_sample_count"
-            ),
+            ).label("average_total_tokens"),
+            func.count(SQLAudit.total_tokens).label("token_sample_count"),
         )
         .where(base_filter)
-        .group_by(
-            func.date(SQLAudit.created_at)
-        )
-        .order_by(
-            func.date(SQLAudit.created_at)
-        )
+        .group_by(func.date(SQLAudit.created_at))
+        .order_by(func.date(SQLAudit.created_at))
     )
-    daily_rows = (
-        db.execute(
-            daily_statement
-        )
-        .all()
-    )
+    daily_rows = db.execute(daily_statement).all()
 
     daily_map = {}
     for row in daily_rows:
-        row_total = int(
-            row.total_queries
-            or 0
-        )
+        row_total = int(row.total_queries or 0)
 
-        daily_map[
-            str(row.query_date)
-        ] = (
-            AIQualityDailyTrendItem(
-                date=str(row.query_date),
-                total_queries=(row_total),
-                first_try_success_rate=(
-                    calculate_rate(
-                        int(
-                            row
-                            .first_try_success_count
-                            or 0
-                        ),
-                        row_total,
-                    )
-                ),
-                repair_trigger_rate=(
-                    calculate_rate(
-                        int(
-                            row
-                            .repair_triggered_count
-                            or 0
-                        ),
-                        row_total,
-                    )
-                ),
-                final_success_rate=(
-                    calculate_rate(
-                        int(
-                            row
-                            .final_success_count
-                            or 0
-                        ),
-                        row_total,
-                    )
-                ),
-                average_total_tokens=(
-                    round(
-                        float(
-                            row
-                            .average_total_tokens
-                            or 0.0
-                        ),
-                        2,
-                    )
-                ),
-                token_sample_count=(
-                    int(
-                        row.token_sample_count
-                        or 0
-                    )
-                ),
-            )
+        daily_map[str(row.query_date)] = AIQualityDailyTrendItem(
+            date=str(row.query_date),
+            total_queries=(row_total),
+            first_try_success_rate=(
+                calculate_rate(
+                    int(row.first_try_success_count or 0),
+                    row_total,
+                )
+            ),
+            repair_trigger_rate=(
+                calculate_rate(
+                    int(row.repair_triggered_count or 0),
+                    row_total,
+                )
+            ),
+            final_success_rate=(
+                calculate_rate(
+                    int(row.final_success_count or 0),
+                    row_total,
+                )
+            ),
+            average_total_tokens=(
+                round(
+                    float(row.average_total_tokens or 0.0),
+                    2,
+                )
+            ),
+            token_sample_count=(int(row.token_sample_count or 0)),
         )
 
         daily_trend = []
 
         for offset in range(days):
-            current_date = (
-                start_date
-                + timedelta(days=offset)
-            )
+            current_date = start_date + timedelta(days=offset)
 
-            date_text = (
-                current_date
-                .isoformat()
-            )
+            date_text = current_date.isoformat()
 
             daily_trend.append(
                 daily_map.get(
@@ -1225,170 +1013,95 @@ def get_ai_quality_analysis(
 
         schema_statement = (
             select(
-                func.count(
-                    SQLAudit.id
-                ).label(
-                    "total_queries"
-                ),
+                func.count(SQLAudit.id).label("total_queries"),
                 func.coalesce(
                     func.sum(
                         case(
                             (
-                                SQLAudit
-                                .schema_fallback_used
-                                .is_(True),
+                                SQLAudit.schema_fallback_used.is_(True),
                                 1,
                             ),
                             else_=0,
                         )
                     ),
                     0,
-                ).label(
-                    "fallback_count"
-                ),
+                ).label("fallback_count"),
                 func.coalesce(
                     func.sum(
                         case(
                             (
-                                SQLAudit
-                                .schema_fallback_used
-                                .is_(False),
+                                SQLAudit.schema_fallback_used.is_(False),
                                 1,
                             ),
                             else_=0,
                         )
                     ),
                     0,
-                ).label(
-                    "smart_selection_count"
-                ),
+                ).label("smart_selection_count"),
                 func.coalesce(
                     func.sum(
                         case(
                             (
-                                (
-                                    SQLAudit
-                                    .schema_fallback_used
-                                    .is_(False)
-                                )
-                                & (
-                                    SQLAudit
-                                    .execution_success
-                                    .is_(True)
-                                ),
+                                (SQLAudit.schema_fallback_used.is_(False))
+                                & (SQLAudit.execution_success.is_(True)),
                                 1,
                             ),
                             else_=0,
                         )
                     ),
                     0,
-                ).label(
-                    "smart_selection_success_count"
-                ),
+                ).label("smart_selection_success_count"),
                 func.coalesce(
                     func.sum(
                         case(
                             (
-                                (
-                                    SQLAudit
-                                    .schema_fallback_used
-                                    .is_(True)
-                                )
-                                & (
-                                    SQLAudit
-                                    .execution_success
-                                    .is_(True)
-                                ),
+                                (SQLAudit.schema_fallback_used.is_(True))
+                                & (SQLAudit.execution_success.is_(True)),
                                 1,
                             ),
                             else_=0,
                         )
                     ),
                     0,
-                ).label(
-                    "fallback_success_count"
-                ),
+                ).label("fallback_success_count"),
                 func.coalesce(
-                    func.avg(
-                        SQLAudit
-                        .selected_table_count
-                    ),
+                    func.avg(SQLAudit.selected_table_count),
                     0.0,
-                ).label(
-                    "average_selected_table_count"
-                ),
+                ).label("average_selected_table_count"),
             )
             .where(base_filter)
-            .where(
-                SQLAudit
-                .schema_fallback_used
-                .is_not(None)
-            )
+            .where(SQLAudit.schema_fallback_used.is_not(None))
         )
 
-        schema_row = (
-            db.execute(schema_statement)
-            .one()
-        )
+        schema_row = db.execute(schema_statement).one()
 
-        schema_total = int(
-            schema_row.total_queries
-            or 0
-        )
+        schema_total = int(schema_row.total_queries or 0)
 
-        fallback_count = int(
-            schema_row.fallback_count
-            or 0
-        )
+        fallback_count = int(schema_row.fallback_count or 0)
 
-        smart_selection_count = int(
-            schema_row.smart_selection_count
-            or 0
-        )
+        smart_selection_count = int(schema_row.smart_selection_count or 0)
 
-        smart_success_count = int(
-            schema_row.smart_selection_success_count
-            or 0
-        )
+        smart_success_count = int(schema_row.smart_selection_success_count or 0)
 
-        fallback_success_count = int(
-            schema_row.fallback_success_count
-            or 0
-        )
+        fallback_success_count = int(schema_row.fallback_success_count or 0)
 
         token_statement = (
             select(
                 SQLAudit.repair_count,
                 func.coalesce(
-                    func.avg(
-                        SQLAudit.total_tokens
-                    ),
+                    func.avg(SQLAudit.total_tokens),
                     0.0,
-                ).label(
-                    "average_tokens"
-                ),
+                ).label("average_tokens"),
             )
-            .where(
-                SQLAudit.total_tokens
-                .is_not(None)
-            )
+            .where(SQLAudit.total_tokens.is_not(None))
             .group_by(SQLAudit.repair_count)
         )
-        
-        token_rows = (
-            db.execute(token_statement)
-            .all()
-        )
+
+        token_rows = db.execute(token_statement).all()
 
         token_map = {
-            int(
-                row.repair_count
-                or 0
-            ): round(
-                float(
-                    row.average_tokens
-                    or 0.0
-                ),
+            int(row.repair_count or 0): round(
+                float(row.average_tokens or 0.0),
                 2,
             )
             for row in token_rows
@@ -1421,11 +1134,7 @@ def get_ai_quality_analysis(
                     ),
                     average_selected_table_count=(
                         round(
-                            float(
-                                schema_row
-                                .average_selected_table_count
-                                or 0.0
-                            ),
+                            float(schema_row.average_selected_table_count or 0.0),
                             2,
                         )
                     ),
@@ -1453,6 +1162,377 @@ def get_ai_quality_analysis(
                     ),
                 )
             ),
+        )
+
+
+@router.get(
+    "/admin/prompt-version-quality",
+    response_model=(PromptVersionQualityResponse),
+)
+def get_prompt_version_quality(
+    db: DatabaseSession,
+    _admin_user: AdminUser,
+) -> PromptVersionQualityResponse:
+    statement = (
+        select(
+            SQLAudit.generation_prompt_version.label("prompt_version"),
+            func.count(SQLAudit.id).label("query_count"),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            (SQLAudit.execution_success.is_(True))
+                            & (SQLAudit.repair_count == 0),
+                            1,
+                        ),
+                        else_=0,
+                    )
+                ),
+                0,
+            ).label("first_try_success_count"),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            SQLAudit.repair_count > 0,
+                            1,
+                        ),
+                        else_=0,
+                    )
+                ),
+                0,
+            ).label("repair_triggered_count"),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            (SQLAudit.repair_count > 0)
+                            & (SQLAudit.execution_success.is_(True)),
+                            1,
+                        ),
+                        else_=0,
+                    )
+                ),
+                0,
+            ).label("repair_success_count"),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            SQLAudit.execution_success.is_(True),
+                            1,
+                        ),
+                        else_=0,
+                    )
+                ),
+                0,
+            ).label("final_success_count"),
+            func.coalesce(
+                func.avg(SQLAudit.repair_count),
+                0.0,
+            ).label("average_repair_count"),
+            func.coalesce(
+                func.avg(SQLAudit.total_tokens),
+                0.0,
+            ).label("average_total_tokens"),
+            func.count(SQLAudit.total_tokens).label("token_sample_count"),
+        )
+        .where(SQLAudit.generation_prompt_version.is_not(None))
+        .group_by(SQLAudit.generation_prompt_version)
+        .order_by(SQLAudit.generation_prompt_version)
+    )
+    rows = db.execute(statement).all()
+
+    versions = []
+
+    for row in rows:
+        query_count = int(row.query_count or 0)
+
+        first_try_success_count = int(row.first_try_success_count or 0)
+
+        repair_triggered_count = int(row.repair_triggered_count or 0)
+
+        repair_success_count = int(row.repair_success_count or 0)
+
+        final_success_count = int(row.final_success_count or 0)
+
+        versions.append(
+            PromptVersionQualityItem(
+                prompt_version=str(row.prompt_version),
+                query_count=(query_count),
+                first_try_success_count=(first_try_success_count),
+                first_try_success_rate=(
+                    calculate_rate(
+                        first_try_success_count,
+                        query_count,
+                    )
+                ),
+                repair_triggered_count=(repair_triggered_count),
+                repair_trigger_rate=(
+                    calculate_rate(
+                        repair_triggered_count,
+                        query_count,
+                    )
+                ),
+                repair_success_count=(repair_success_count),
+                repair_success_rate=(
+                    calculate_rate(
+                        repair_success_count,
+                        repair_triggered_count,
+                    )
+                ),
+                final_success_count=(final_success_count),
+                final_success_rate=(
+                    calculate_rate(
+                        final_success_count,
+                        query_count,
+                    )
+                ),
+                average_repair_count=(
+                    round(
+                        float(row.average_repair_count or 0.0),
+                        2,
+                    )
+                ),
+                average_total_tokens=(
+                    round(
+                        float(row.average_total_tokens or 0.0),
+                        2,
+                    )
+                ),
+                token_sample_count=(int(row.token_sample_count or 0)),
+            )
+        )
+
+    return PromptVersionQualityResponse(
+        total_versioned_queries=sum(item.query_count for item in versions),
+        versions=versions,
+    )
+
+
+@router.get(
+    "/admin/context-quality",
+    response_model=ContextQualityMetricsResponse,
+)
+def get_context_quality_metrics(
+    db: DatabaseSession,
+    _admin_user: AdminUser,
+) -> ContextQualityMetricsResponse:
+    statement = select(
+        func.count(
+            SQLAudit.id
+        ).label(
+            "total_queries"
+        ),
+        func.coalesce(
+            func.sum(
+                case(
+                    (
+                        SQLAudit
+                        .context_attempted
+                        .is_(True),
+                        1,
+                    ),
+                    else_=0,
+                )
+            ),
+            0,
+        ).label(
+            "attempted_count"
+        ),
+        func.coalesce(
+            func.sum(
+                case(
+                    (
+                        SQLAudit
+                        .context_used
+                        .is_(True),
+                        1,
+                    ),
+                    else_=0,
+                )
+            ),
+            0,
+        ).label(
+            "used_count"
+        ),
+        func.coalesce(
+            func.sum(
+                case(
+                    (
+                        (
+                            SQLAudit
+                            .context_used
+                            .is_(True)
+                        )
+                        & (
+                            SQLAudit
+                            .execution_success
+                            .is_(True)
+                        ),
+                        1,
+                    ),
+                    else_=0,
+                )
+            ),
+            0,
+        ).label(
+            "context_success_count"
+        ),
+        func.coalesce(
+            func.sum(
+                case(
+                    (
+                        (
+                            SQLAudit
+                            .context_used
+                            .is_(False)
+                        )
+                        & (
+                            SQLAudit
+                            .execution_success
+                            .is_(True)
+                        ),
+                        1,
+                    ),
+                    else_=0,
+                )
+            ),
+            0,
+        ).label(
+            "non_context_success_count"
+        ),
+        func.coalesce(
+            func.avg(
+                case(
+                    (
+                        SQLAudit
+                        .context_attempted
+                        .is_(True),
+                        SQLAudit
+                        .context_total_tokens,
+                    ),
+                    else_=None,
+                )
+            ),
+            0.0,
+        ).label(
+            "average_context_tokens"
+        ),
+        func.count(
+            case(
+                (
+                    (
+                        SQLAudit.context_attempted.is_(True)
+                    )
+                    & (
+                        SQLAudit.context_total_tokens.is_not(None)
+                    ),
+                    SQLAudit.context_total_tokens,
+                ),
+                else_=None,
+            )
+        ).label(
+            "context_token_sample_count"
+        ),
+        func.coalesce(
+            func.avg(
+                case(
+                    (
+                        SQLAudit
+                        .context_used
+                        .is_(True),
+                        SQLAudit
+                        .context_message_count,
+                    ),
+                    else_=None,
+                )
+            ),
+            0.0,
+        ).label(
+            "average_context_message_count"
+        ),
+    ).where(
+        SQLAudit.context_attempted
+        .is_not(None)
+    )
+
+    row = db.execute(
+        statement
+    ).one()
+
+    total_queries = int(
+        row.total_queries
+        or 0
+    )
+
+    attempted_count = int(
+        row.attempted_count
+        or 0
+    )
+
+    used_count = int(
+        row.used_count
+        or 0
+    )
+
+    context_success_count = int(
+        row.context_success_count
+        or 0
+    )
+
+    non_context_success_count = int(
+        row.non_context_success_count
+        or 0
+    )
+
+    non_context_count = (
+        total_queries
+        - used_count
+    )
+
+    return ContextQualityMetricsResponse(
+        total_versioned_queries=total_queries,
+        context_attempted_count=attempted_count,
+        context_attempt_rate=calculate_rate(
+            attempted_count,
+            total_queries,
+        ),
+        context_used_count=used_count,
+        context_used_rate=calculate_rate(
+            used_count,
+            attempted_count,
+        ),
+        context_success_count=context_success_count,
+        context_success_rate=calculate_rate(
+            context_success_count,
+            used_count,
+        ),
+        non_context_success_count=non_context_success_count,
+        non_context_success_rate=calculate_rate(
+            non_context_success_count,
+            non_context_count,
+        ),
+        average_context_tokens=round(
+            float(
+                row.average_context_tokens
+                or 0.0
+            ),
+            2,
+        ),
+        context_token_sample_count=(
+            int(
+                row.context_token_sample_count
+                or 0
+            )
+        ),
+        average_context_message_count=round(
+            float(
+                row.average_context_message_count
+                or 0.0
+            ),
+            2,
+        ),
     )
 
 

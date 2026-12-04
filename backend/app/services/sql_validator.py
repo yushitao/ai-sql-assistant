@@ -25,7 +25,6 @@ FORBIDDEN_KEYWORDS = {
     "ALTER",
     "CREATE",
     "TRUNCATE",
-    "REPLACE",
     "GRANT",
     "REVOKE",
     "ATTACH",
@@ -36,6 +35,13 @@ FORBIDDEN_KEYWORDS = {
     "REINDEX",
     "EXEC",
     "EXECUTE",
+}
+
+FORBIDDEN_PATTERNS = {
+    "REPLACE INTO": re.compile(
+        r"\bREPLACE\s+INTO\b",
+        flags=re.IGNORECASE,
+    ),
 }
 
 
@@ -88,6 +94,18 @@ def contains_forbidden_keyword(sql: str) -> str | None:
 
         if token_value in FORBIDDEN_KEYWORDS:
             return token_value
+
+    return None
+
+def contains_forbidden_pattern(
+    sql: str,
+) -> str | None:
+    for(
+        pattern_name,
+        pattern,
+    ) in FORBIDDEN_PATTERNS.items():
+        if pattern.search(sql):
+            return pattern_name
 
     return None
 
@@ -154,13 +172,25 @@ def validate_readonly_sql(sql: str) -> SQLValidationResult:
             statement_type=statement_type,
         )
 
+    forbidden_pattern = contains_forbidden_pattern(cleaned_sql)
+
+    if forbidden_pattern is not None:
+        return SQLValidationResult(
+            valid=False,
+            message=(
+                "检测到禁止语句："
+                f"{forbidden_pattern}"
+            ),
+            statement_type=statement_type,
+        )
+
     referenced_tables = extract_referenced_tables(cleaned_sql)
 
     if not referenced_tables:
         return SQLValidationResult(
             valid=False,
             message="SQL中没有检测到允许查询的数据表",
-            staement_type=statement_type,
+            statement_type=statement_type,
         )
 
     forbidden_references = referenced_tables & FORBIDDEN_TABLES

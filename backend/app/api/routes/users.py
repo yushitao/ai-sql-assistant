@@ -41,6 +41,7 @@ def get_my_profile(
 ) -> User:
     return current_user
 
+
 @router.put(
     "/me/password",
 )
@@ -54,21 +55,17 @@ def change_password(
         current_user.hashed_password,
     ):
         raise HTTPException(
-            status_code= 400,
+            status_code=400,
             detail="当前密码错误",
         )
 
-    if (
-        len(request_data.new_password) < 8
-    ):
+    if len(request_data.new_password) < 8:
         raise HTTPException(
             status_code=400,
             detail="密码长度不能少于8位",
         )
 
-    current_user.hashed_password = (
-        hash_password(request_data.new_password)
-    )
+    current_user.hashed_password = hash_password(request_data.new_password)
 
     db.commit()
 
@@ -76,11 +73,10 @@ def change_password(
         "success": True,
     }
 
+
 @router.get(
     "/admin",
-    response_model=(
-        AdminUserListResponse
-    ),
+    response_model=(AdminUserListResponse),
 )
 def get_admin_users(
     db: DatabaseSession,
@@ -115,72 +111,37 @@ def get_admin_users(
 ) -> AdminUserListResponse:
     filters = []
 
-    normalized_keyword = (
-        keyword.strip()
-        if keyword
-        else ""
-    )
+    normalized_keyword = keyword.strip() if keyword else ""
 
     if normalized_keyword:
-        keyword_pattern = (
-            f"%{normalized_keyword}%"
-        )
+        keyword_pattern = f"%{normalized_keyword}%"
 
         filters.append(
             or_(
-                User.username.ilike(
-                    keyword_pattern
-                ),
-                User.email.ilike(
-                    keyword_pattern
-                ),
+                User.username.ilike(keyword_pattern),
+                User.email.ilike(keyword_pattern),
             )
         )
 
     if role is not None:
-         filters.append(
-             User.role == role
-         )
+        filters.append(User.role == role)
 
     if is_active is not None:
-        filters.append(
-            User.is_active
-            == is_active
-        )
+        filters.append(User.is_active == is_active)
 
-    count_statement = select(
-        func.count(
-            User.id
-        )
-    )
+    count_statement = select(func.count(User.id))
 
-    statement = select(
-        User
-    )
+    statement = select(User)
 
     if filters:
-        count_statement = (
-            count_statement.where(
-                *filters
-            )
-        )
+        count_statement = count_statement.where(*filters)
 
-        statement = (
-            statement.where(
-                *filters
-            )
-        )
+        statement = statement.where(*filters)
 
-    total = int(
-        db.scalar(
-            count_statement
-        )
-        or 0
-    )
+    total = int(db.scalar(count_statement) or 0)
 
     statement = (
-        statement
-        .order_by(
+        statement.order_by(
             User.created_at.desc(),
             User.id.desc(),
         )
@@ -188,86 +149,53 @@ def get_admin_users(
         .limit(page_size)
     )
 
-    users = list(
-        db.scalars(statement).all()
-    )
+    users = list(db.scalars(statement).all())
 
     return AdminUserListResponse(
-        items=[
-            AdminUserResponse
-            .model_validate(user)
-            for user in users
-        ],
+        items=[AdminUserResponse.model_validate(user) for user in users],
         total=total,
         page=page,
         page_size=page_size,
     )
 
+
 @router.post(
     "/admin",
-    response_model=(
-        AdminUserResponse
-    ),
-    status_code=(
-        status.HTTP_201_CREATED
-    ),
+    response_model=(AdminUserResponse),
+    status_code=(status.HTTP_201_CREATED),
 )
 def create_admin_user(
     request_data: AdminUserCreateRequest,
     db: DatabaseSession,
     _admin_user: AdminUser,
 ) -> AdminUserResponse:
-    normalized_username = (
-        request_data.username.strip()
-    )
+    normalized_username = request_data.username.strip()
 
-    normalized_email = (
-        request_data.email.strip().lower()
-    )
+    normalized_email = request_data.email.strip().lower()
 
-    if (
-        not normalized_email
-    ):
+    if not normalized_email:
         raise HTTPException(
             status_code=400,
             detail="邮箱不能为空",
         )
 
-    duplicate_statement = (
-        select(User.id)
-        .where(
-            or_(
-                User.username
-                == normalized_username,
-                User.email
-                ==normalized_email,
-            )
+    duplicate_statement = select(User.id).where(
+        or_(
+            User.username == normalized_username,
+            User.email == normalized_email,
         )
     )
 
-    if (
-        db.scalar(duplicate_statement)
-        is not None
-    ):
+    if db.scalar(duplicate_statement) is not None:
         raise HTTPException(
-            status_code=(
-                status.HTTP_409_CONFLICT
-            ),
-            detail=(
-                "用户名或邮箱已存在"
-            ),
+            status_code=(status.HTTP_409_CONFLICT),
+            detail=("用户名或邮箱已存在"),
         )
 
     user = User(
-        username=(
-            normalized_username
-        ),
+        username=(normalized_username),
         email=normalized_email,
-        hashed_password=(
-            hash_password(
-                request_data.password
-            )
-        ),
+        hashed_password=(hash_password(request_data.password)),
         role=request_data.role,
         is_active=True,
     )
@@ -276,18 +204,12 @@ def create_admin_user(
     db.commit()
     db.refresh(user)
 
-    return (
-        AdminUserResponse
-        .model_validate(
-            user
-        )
-    )
+    return AdminUserResponse.model_validate(user)
+
 
 @router.patch(
     "/admin/{user_id}/status",
-    response_model=(
-        AdminUserResponse
-    ),
+    response_model=(AdminUserResponse),
 )
 def update_user_status(
     user_id: int,
@@ -304,7 +226,7 @@ def update_user_status(
             "admin_id": admin_user.id,
         },
     )
-    
+
     user = db.get(
         User,
         user_id,
@@ -316,33 +238,19 @@ def update_user_status(
             detail="用户不存在",
         )
 
-    if (
-        user.id
-        == admin_user.id
-        and not request_data.is_active
-    ):
+    if user.id == admin_user.id and not request_data.is_active:
         raise HTTPException(
-            status_code=(
-                status.HTTP_400_BAD_REQUEST
-            ),
-            detail=(
-                "不能禁用当前登陆账户"
-            ),
+            status_code=(status.HTTP_400_BAD_REQUEST),
+            detail=("不能禁用当前登陆账户"),
         )
 
-    user.is_active = (
-        request_data.is_active
-    )
+    user.is_active = request_data.is_active
 
     db.commit()
     db.refresh(user)
 
-    return (
-        AdminUserResponse
-        .model_validate(
-            user
-        )
-    )
+    return AdminUserResponse.model_validate(user)
+
 
 @router.patch(
     "/admin/{user_id}/role",
@@ -370,25 +278,14 @@ def update_user_role(
 
     if user is None:
         raise HTTPException(
-            status_code=(
-                status.HTTP_404_NOT_FOUND
-            ),
+            status_code=(status.HTTP_404_NOT_FOUND),
             detail="用户不存在",
         )
 
-    if (
-        user.id
-        == admin_user.id
-        and request_data.role
-        != UserRole.ADMIN
-    ):
+    if user.id == admin_user.id and request_data.role != UserRole.ADMIN:
         raise HTTPException(
-            status_code=(
-                status.HTTP_400_BAD_REQUEST
-            ),
-            detail=(
-                "不能降低当前登陆账户的权限"
-            ),
+            status_code=(status.HTTP_400_BAD_REQUEST),
+            detail=("不能降低当前登陆账户的权限"),
         )
 
     user.role = request_data.role
@@ -396,12 +293,4 @@ def update_user_role(
     db.commit()
     db.refresh(user)
 
-    return (
-        AdminUserResponse
-        .model_validate(
-            user
-        )
-    )
-
-
-
+    return AdminUserResponse.model_validate(user)

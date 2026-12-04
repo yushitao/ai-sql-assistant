@@ -22,9 +22,7 @@ def get_current_user(
     db: DatabaseSession,
     token: Annotated[str, Depends(oauth2_scheme)],
 ) -> User:
-    print(
-        "CURRENT USER DEPENDENCY START"
-    )
+    print("CURRENT USER DEPENDENCY START")
 
     authentication_error = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -68,38 +66,20 @@ def get_current_user(
         "CURRENT USER DATABASE:",
         {
             "found": user is not None,
-            "id":
-            user.id
-            if user
-            else None,
-            "username":
-            user.username
-            if user
-            else None,
-            "role":
-            user.role
-            if user
-            else None,
-            "is_active":
-            user.is_active
-            if user
-            else None,
+            "id": user.id if user else None,
+            "username": user.username if user else None,
+            "role": user.role if user else None,
+            "is_active": user.is_active if user else None,
         },
     )
 
     if user is None:
-        print(
-            "CURRENT USER DENIED:"
-            "user not found"
-        )
+        print("CURRENT USER DENIED:user not found")
 
         raise authentication_error
 
     if not user.is_active:
-        print(
-            "CURRENT USER DENIED:"
-            " user disabled"
-        )
+        print("CURRENT USER DENIED: user disabled")
 
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

@@ -5,7 +5,16 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.db.session import engine
+from app.prompts.registry import (
+    get_result_summary_prompt,
+    get_sql_generation_prompt,
+    get_sql_repair_prompt,
+)
 from app.schemas.llm import TokenUsage
+from app.services.conversation_context import (
+    ConversationHistoryItem,
+    resolve_conversation_context,
+)
 from app.services.result_summarizer import (
     summarize_query_result,
 )
@@ -17,11 +26,23 @@ from app.services.schema_service import (
     get_allowed_database_schema,
 )
 from app.services.sql_executor import execute_readonly_sql
-from app.services.sql_generator import generate_sql, repair_sql
+from app.services.sql_generator import (
+    generate_sql,
+    repair_sql,
+)
 from app.services.sql_validator import validate_readonly_sql
 
 MAX_SQL_REPAIR_ATTEMPTS = 2
 
+
+@dataclass(frozen=True)
+class ContextAuditInfo:
+    resolved_question: str
+    attempted: bool
+    used: bool
+    message_count: int
+    prompt_version: str
+    token_usage: TokenUsage
 
 class UnsafeGeneratedSQLError(Exception):
     def __init__(
@@ -30,15 +51,22 @@ class UnsafeGeneratedSQLError(Exception):
         generated_sql: str,
         token_usage: TokenUsage,
         repair_count: int,
+        generation_prompt_version: str,
+        repair_prompt_version: (str | None),
         selected_tables: list[str],
         schema_fallback_used: bool,
+        context_audit: ContextAuditInfo,
     ) -> None:
         super().__init__(message)
         self.generated_sql = generated_sql
         self.token_usage = token_usage.model_copy(deep=True)
-        self.repair_count=repair_count
+        self.repair_count = repair_count
+        self.generation_prompt_version = generation_prompt_version
+        self.repair_prompt_version = repair_prompt_version
         self.selected_tables = list(selected_tables)
         self.schema_fallback_used = schema_fallback_used
+        self.context_audit = context_audit
+
 
 class AIQueryExecutionError(Exception):
     def __init__(
@@ -48,16 +76,22 @@ class AIQueryExecutionError(Exception):
         token_usage: TokenUsage,
         database_error: str,
         repair_count: int,
+        generation_prompt_version: str,
+        repair_prompt_version: (str | None),
         selected_tables: list[str],
         schema_fallback_used: bool,
+        context_audit: ContextAuditInfo,
     ) -> None:
         super().__init__(message)
         self.generated_sql = generated_sql
         self.token_usage = token_usage.model_copy(deep=True)
-        self.database_error=database_error
+        self.database_error = database_error
         self.repair_count = repair_count
+        self.generation_prompt_version = generation_prompt_version
+        self.repair_prompt_version = repair_prompt_version
         self.selected_tables = list(selected_tables)
         self.schema_fallback_used = schema_fallback_used
+        self.context_audit = context_audit
 
 
 @dataclass
@@ -73,67 +107,94 @@ class AIQueryResult:
     repair_count: int
     selected_tables: list[str]
     schema_fallback_used: bool
+    generation_prompt_version: str
+    repair_prompt_version: str | None
+    summary_prompt_version: str
+    resolved_question: str
+    context_attempted: bool
+    context_used: bool
+    context_message_count: int
+    context_prompt_version: str
+
+    context_prompt_tokens: int
+    context_completion_tokens: int
+    context_total_tokens: str
 
 
 def process_ai_query(
     db: Session,
     question: str,
+    conversation_history: list[ConversationHistoryItem] | None = None,
 ) -> tuple[
     AIQueryResult,
     TokenUsage,
 ]:
     total_usage = TokenUsage()
 
-    #Schema智能选择，更新代码
+    context_result, context_usage = resolve_conversation_context(
+        current_question=question,
+        history=(conversation_history or []),
+    )
+
+    context_attempted = bool(conversation_history)
+
+    context_audit = ContextAuditInfo(
+        resolved_question=context_result.standalone_question,
+        attempted=context_attempted,
+        used=context_result.context_used,
+        message_count=context_result.context_message_count,
+        prompt_version=context_result.prompt_version,
+        token_usage=context_usage.model_copy(deep=True),
+    )
+
+    total_usage.add(context_usage)
+
+    resolved_question = context_result.standalone_question
+
+    active_generation_prompt_version = get_sql_generation_prompt().version
+
+    active_summary_prompt_version = get_result_summary_prompt().version
+
+    active_repair_prompt_version = get_sql_repair_prompt().version
+
+    # Schema智能选择，更新代码
     schema_data = get_allowed_database_schema(engine)
 
-    schema_selection = (
-        select_relevant_schema(
-            question=question,
-            schema_data=schema_data,
-            max_tables=5,
-        )
+    schema_selection = select_relevant_schema(
+        question=resolved_question,
+        schema_data=schema_data,
+        max_tables=5,
     )
 
-    schema_text = (
-        format_schema_for_llm(
-            schema_selection
-            .schema_data
-        )
-    )
+    schema_text = format_schema_for_llm(schema_selection.schema_data)
 
     print(
         "SCHEMA SELECTION:",
         {
-            "selected_tables":
-            schema_selection
-            .selected_tables,
-            "table_scores":
-            schema_selection
-            .table_scores,
-            "used_fallback":
-            schema_selection
-            .used_fallback,
+            "selected_tables": schema_selection.selected_tables,
+            "table_scores": schema_selection.table_scores,
+            "used_fallback": schema_selection.used_fallback,
         },
     )
-    
-    #schema_text = format_schema_for_llm(schema_data)
+
+    # schema_text = format_schema_for_llm(schema_data)
 
     generated, sql_usage = generate_sql(
-        question=question,
+        question=resolved_question,
         schema_text=schema_text,
     )
 
     total_usage.add(sql_usage)
 
     current_sql = generated.sql
-    #验证AI修复功能，临时替代语句,一次错误仅执行这个，两次及以上这个要一起执行
-    #current_sql = ("SELECT product_name, COUNT(*) AS test_count FROM test_results GROUP BY product_name")
-    
+    # 验证AI修复功能，临时替代语句,一次错误仅执行这个，两次及以上这个要一起执行
+    # current_sql = ("SELECT product_name, COUNT(*) AS test_count FROM test_results GROUP BY product_name")
+
     current_explanation = generated.explanation
 
     repair_count = 0
 
+    repair_prompt_version: str | None = None
     while True:
         validation = validate_readonly_sql(current_sql)
 
@@ -143,21 +204,24 @@ def process_ai_query(
                 generated_sql=current_sql,
                 token_usage=total_usage,
                 repair_count=repair_count,
+                # generation_prompt_version=ACTIVE_SQL_GENERATION_PROMPT_VERSION,
+                generation_prompt_version=active_generation_prompt_version,
+                repair_prompt_version=repair_prompt_version,
                 selected_tables=schema_selection.selected_tables,
                 schema_fallback_used=schema_selection.used_fallback,
+                context_audit=context_audit,
             )
 
         try:
             execution = execute_readonly_sql(
                 db=db,
                 sql=current_sql,
-                #sql=test_sql,
+                # sql=test_sql,
             )
 
             break
 
         except SQLAlchemyError as exc:
-
             database_error = str(exc)
 
             print(
@@ -169,76 +233,56 @@ def process_ai_query(
                 },
             )
 
-            #清理失败SQL留下的事务状态，
-            #让下一次修复后的SQL可以继续执行。
+            # 清理失败SQL留下的事务状态，
+            # 让下一次修复后的SQL可以继续执行。
             db.rollback()
 
-            if (
-                repair_count >= MAX_SQL_REPAIR_ATTEMPTS
-            ):
+            if repair_count >= MAX_SQL_REPAIR_ATTEMPTS:
                 raise AIQueryExecutionError(
-                    message=(
-                        "AI生成的SQL经过"
-                        "自动修复后仍执行失败"
-                    ),
+                    message=("AI生成的SQL经过自动修复后仍执行失败"),
                     generated_sql=current_sql,
                     token_usage=total_usage,
                     database_error=database_error,
                     repair_count=repair_count,
+                    # generation_prompt_version=ACTIVE_SQL_GENERATION_PROMPT_VERSION,
+                    generation_prompt_version=active_generation_prompt_version,
+                    repair_prompt_version=repair_prompt_version,
                     selected_tables=schema_selection.selected_tables,
                     schema_fallback_used=schema_selection.used_fallback,
+                    context_audit=context_audit,
                 ) from exc
 
-            repaired, repair_usage = (
-                repair_sql(
-                    question=question,
-                    failed_sql=current_sql,
-                    database_error=database_error,
-                    schema_text=schema_text,
-                )
+            repaired, repair_usage = repair_sql(
+                question=resolved_question,
+                failed_sql=current_sql,
+                database_error=database_error,
+                schema_text=schema_text,
             )
 
-            print(
-                "SQL REPAIRED:",
-                {
-                    "repair_count": repair_count + 1,
-                    "old_sql": current_sql,
-                    "new_sql": repaired.sql,
-                    "repair_tokens": repair_usage.total_tokens,
-                },
-            )
+            ##repair_prompt_version = ACTIVE_SQL_REPAIR_PROMPT_VERSION
+            repair_prompt_version = active_repair_prompt_version
 
             total_usage.add(repair_usage)
 
             repair_count += 1
 
             current_sql = repaired.sql
-            #验证sql执行两次及以上错误的临时代码
-            #current_sql = ("SELECT definitely_missing_column FROM test_results")
+            # 验证sql执行两次及以上错误的临时代码
+            # current_sql = ("SELECT definitely_missing_column FROM test_results")
 
             current_explanation = repaired.explanation
 
-            print(
-                "SQL REPAIR READY:",
-                {
-                    "repair_count": repair_count,
-                    "sql": current_sql,
-                    "total_tokens": total_usage.total_tokens,
-                },
-            )
-
-
-            #raise AIQueryExecutionError(
+            # raise AIQueryExecutionError(
             #    message=(
             #        "AI生成的SQL执行失败"
             #    ),
             #    generated_sql=generated.sql,
             #    token_usage=total_usage,
             #    database_error=str(exc)
-            #) from exc
+            # ) from exc
 
     summary, summary_usage = summarize_query_result(
-        question=question,
+        question=resolved_question,
         sql=current_sql,
         columns=execution.columns,
         rows=execution.rows,
@@ -246,9 +290,7 @@ def process_ai_query(
         truncated=execution.truncated,
     )
 
-    total_usage.add(
-        summary_usage
-    )
+    total_usage.add(summary_usage)
 
     result = AIQueryResult(
         generated_sql=current_sql,
@@ -259,13 +301,26 @@ def process_ai_query(
         row_count=execution.row_count,
         execution_time_ms=execution.execution_time_ms,
         truncated=execution.truncated,
-        repair_count = repair_count,
+        repair_count=repair_count,
+        # generation_prompt_version = ACTIVE_SQL_GENERATION_PROMPT_VERSION,
+        generation_prompt_version=active_generation_prompt_version,
+        repair_prompt_version=repair_prompt_version,
+        # summary_prompt_version = ACTIVE_RESULT_SUMMARY_PROMPT_VERSION,
+        summary_prompt_version=active_summary_prompt_version,
         selected_tables=schema_selection.selected_tables,
         schema_fallback_used=schema_selection.used_fallback,
+        ## original_question=context_result.original_question,
+        resolved_question=context_result.standalone_question,
+        context_attempted=context_attempted,
+        context_used=context_result.context_used,
+        context_message_count=context_result.context_message_count,
+        context_prompt_version=context_result.prompt_version,
+        context_prompt_tokens=context_usage.prompt_tokens,
+        context_completion_tokens=context_usage.completion_tokens,
+        context_total_tokens=context_usage.total_tokens,
     )
 
     return (
         result,
         total_usage,
     )
-

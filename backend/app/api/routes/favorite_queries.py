@@ -45,11 +45,8 @@ def create_favorite_query(
         select(
             FavoriteQuery,
         ).where(
-            FavoriteQuery.user_id
-            == current_user.id,
-
-            FavoriteQuery.question
-            == request_data.question,
+            FavoriteQuery.user_id == current_user.id,
+            FavoriteQuery.question == request_data.question,
         )
     )
 

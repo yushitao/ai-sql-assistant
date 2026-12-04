@@ -75,39 +75,24 @@ def login(
     db: DatabaseSession,
 ) -> TokenResponse:
     attempt = db.scalar(
-        select(LoginAttempt)
-        .where(
-            LoginAttempt.username
-            == form_data.username,
+        select(LoginAttempt).where(
+            LoginAttempt.username == form_data.username,
         )
     )
 
     now = datetime.now(timezone.utc)
 
-    locked_until = (
-        attempt.locked_until
-        if attempt is not None
-        else None
-    )
+    locked_until = attempt.locked_until if attempt is not None else None
 
-    if ( locked_until is not None
-        and locked_until.tzinfo is None
-       ):
-        locked_until = (
-            locked_until.replace(
-                tzinfo=timezone.utc,
-            )
+    if locked_until is not None and locked_until.tzinfo is None:
+        locked_until = locked_until.replace(
+            tzinfo=timezone.utc,
         )
 
-    if (
-        attempt
-        and locked_until
-        and locked_until > now
-    ):
+    if attempt and locked_until and locked_until > now:
         raise HTTPException(
             status_code=429,
-            detail=
-            "登陆失败次数过多，请稍后重试",
+            detail="登陆失败次数过多，请稍后重试",
         )
     user = authenticate_user(
         db=db,
@@ -116,12 +101,11 @@ def login(
     )
 
     if user is None:
-
-        #raise HTTPException(
-            #status_code=status.HTTP_401_UNAUTHORIZED,
-            #detail="用户名、邮箱或密码错误",
-            #headers={"WWW-Authenticate": "Bearer"},
-        #)
+        # raise HTTPException(
+        # status_code=status.HTTP_401_UNAUTHORIZED,
+        # detail="用户名、邮箱或密码错误",
+        # headers={"WWW-Authenticate": "Bearer"},
+        # )
 
         if attempt is None:
             attempt = LoginAttempt(
@@ -134,10 +118,8 @@ def login(
         else:
             attempt.failed_count += 1
 
-            if (attempt.failed_count >= 5):
-                attempt.locked_until = (
-                    now + timedelta(minutes = 10)
-                )
+            if attempt.failed_count >= 5:
+                attempt.locked_until = now + timedelta(minutes=10)
 
         db.commit()
 

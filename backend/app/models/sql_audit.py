@@ -84,10 +84,65 @@ class SQLAudit(Base):
         nullable=True,
     )
 
-    repair_count: Mapped[int] =mapped_column(
+    repair_count: Mapped[int] = mapped_column(
         Integer,
         nullable=False,
         default=0,
+    )
+
+    generation_prompt_version: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+
+    repair_prompt_version: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+
+    summary_prompt_version: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+
+    resolved_question: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    context_attempted: Mapped[bool | None] = mapped_column(
+        Boolean,
+        nullable=True,
+    )
+
+    context_used: Mapped[bool | None] = mapped_column(
+        Boolean,
+        nullable=True,
+    )
+
+    context_message_count: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    context_prompt_version: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+
+    context_prompt_tokens: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    context_completion_tokens: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    context_total_tokens: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
     )
 
     selected_tables: Mapped[str | None] = mapped_column(

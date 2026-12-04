@@ -19,6 +19,12 @@ from app.services.ai_query_service import (
     UnsafeGeneratedSQLError,
     process_ai_query,
 )
+from app.services.conversation_context import (
+    ConversationContextError,
+    ConversationContextRateLimitError,
+    ConversationHistoryItem,
+    build_history_from_chat_messages,
+)
 from app.services.sql_generator import SQLGenerationError
 
 logger = logging.getLogger(__name__)
@@ -28,6 +34,43 @@ router = APIRouter(
     prefix="/ai",
     tags=["AI Queries"],
 )
+
+CONTEXT_HISTORY_MESSAGE_LIMIT = 3
+
+
+def load_conversation_history(
+    db: DatabaseSession,
+    session_id: int | None,
+    user_id: int,
+) -> list[ConversationHistoryItem]:
+    if session_id is None:
+        return []
+
+    session_statement = select(ChatSession.id).where(
+        ChatSession.id == session_id,
+        ChatSession.user_id == user_id,
+    )
+
+    existing_session_id = db.scalar(session_statement)
+
+    if existing_session_id is None:
+        return []
+
+    statement = (
+        select(ChatMessage)
+        .where(ChatMessage.session_id == session_id)
+        .order_by(
+            ChatMessage.created_at.desc(),
+            ChatMessage.id.desc(),
+        )
+        .limit(CONTEXT_HISTORY_MESSAGE_LIMIT)
+    )
+
+    recent_messages = list(db.scalars(statement).all())
+
+    recent_messages.reverse()
+
+    return build_history_from_chat_messages(recent_messages)
 
 
 @router.post(
@@ -40,9 +83,16 @@ def query_data_with_ai(
     current_user: CurrentUser,
 ) -> AIQueryResponse:
     try:
+        conversation_history = load_conversation_history(
+            db=db,
+            session_id=request_data.session_id,
+            user_id=current_user.id,
+        )
+
         result, token_usage = process_ai_query(
             db=db,
             question=request_data.question,
+            conversation_history=conversation_history,
         )
 
         chat_session: ChatSession | None = None
@@ -103,6 +153,17 @@ def query_data_with_ai(
             completion_tokens=token_usage.completion_tokens,
             total_tokens=token_usage.total_tokens,
             repair_count=result.repair_count,
+            generation_prompt_version=result.generation_prompt_version,
+            repair_prompt_version=result.repair_prompt_version,
+            summary_prompt_version=result.summary_prompt_version,
+            resolved_question=result.resolved_question,
+            context_attempted=result.context_attempted,
+            context_used=result.context_used,
+            context_message_count=result.context_message_count,
+            context_prompt_version=result.context_prompt_version,
+            context_prompt_tokens=result.context_prompt_tokens,
+            context_completion_tokens=result.context_completion_tokens,
+            context_total_tokens=result.context_total_tokens,
             selected_tables=json.dumps(
                 result.selected_tables,
                 ensure_ascii=False,
@@ -128,6 +189,44 @@ def query_data_with_ai(
             truncated=result.truncated,
         )
 
+    except ConversationContextRateLimitError as exc:
+        db.rollback()
+
+        logger.warning(
+            (
+                "Conversation context rate limited: "
+                "user_id=%s, session_id=%s"
+            ),
+            current_user.id,
+            request_data.session_id,
+        )
+
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(exc),
+        ) from exc
+
+    except ConversationContextError as exc:
+        db.rollback()
+
+        logger.warning(
+            (
+                "Conversation context "
+                "resolution failed: "
+                "user_id=%s, "
+                "session_id=%s, "
+                "error=%s"
+            ),
+            current_user.id,
+            request_data.session_id,
+            str(exc),
+        )
+
+        raise HTTPException(
+            status_code=(status.HTTP_502_BAD_GATEWAY),
+            detail=("对话上下文解析失败，请稍后重试或使用完整问题"),
+        ) from exc
+
     except SQLGenerationError as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
@@ -146,8 +245,19 @@ def query_data_with_ai(
             error_message=str(exc),
             prompt_tokens=exc.token_usage.prompt_tokens,
             completion_tokens=exc.token_usage.completion_tokens,
-            total_tokens=exc.token_usage.completion_tokens,
+            total_tokens=exc.token_usage.total_tokens,
             repair_count=exc.repair_count,
+            generation_prompt_version=exc.generation_prompt_version,
+            repair_prompt_version=exc.repair_prompt_version,
+            summary_prompt_version=None,
+            resolved_question=exc.context_audit.resolved_question,
+            context_attempted=exc.context_audit.attempted,
+            context_used=exc.context_audit.used,
+            context_message_count=exc.context_audit.message_count,
+            context_prompt_version=exc.context_audit.prompt_version,
+            context_prompt_tokens=exc.context_audit.prompt_tokens,
+            context_completion_tokens=exc.context_audit.token_usage.completion_tokens,
+            context_total_tokens=exc.context_audit.token_usage.total_tokens,
             selected_tables=json.dumps(
                 exc.selected_tables,
                 ensure_ascii=False,
@@ -187,6 +297,17 @@ def query_data_with_ai(
             completion_tokens=exc.token_usage.completion_tokens,
             total_tokens=exc.token_usage.total_tokens,
             repair_count=exc.repair_count,
+            generation_prompt_version=exc.generation_prompt_version,
+            repair_prompt_version=exc.repair_prompt_version,
+            summary_prompt_version=None,
+            resolved_question=exc.context_audit.resolved_question,
+            context_attempted=exc.context_audit.attempted,
+            context_used=exc.context_audit.used,
+            context_message_count=exc.context_audit.message_count,
+            context_prompt_version=exc.context_audit.prompt_version,
+            context_prompt_tokens=exc.context_audit.token_usage.prompt_tokens,
+            context_completion_tokens=exc.context+audit.token_usage.completion_tokens,
+            context_total_tokens=exc.context_audit.token_usage.total_tokens,
             selected_tables=json.dumps(
                 exc.selected_tables,
                 ensure_ascii=False,
