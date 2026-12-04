@@ -255,7 +255,7 @@ def query_data_with_ai(
             context_used=exc.context_audit.used,
             context_message_count=exc.context_audit.message_count,
             context_prompt_version=exc.context_audit.prompt_version,
-            context_prompt_tokens=exc.context_audit.prompt_tokens,
+            context_prompt_tokens=exc.context_audit.token_usage.prompt_tokens,
             context_completion_tokens=exc.context_audit.token_usage.completion_tokens,
             context_total_tokens=exc.context_audit.token_usage.total_tokens,
             selected_tables=json.dumps(
@@ -306,7 +306,7 @@ def query_data_with_ai(
             context_message_count=exc.context_audit.message_count,
             context_prompt_version=exc.context_audit.prompt_version,
             context_prompt_tokens=exc.context_audit.token_usage.prompt_tokens,
-            context_completion_tokens=exc.context+audit.token_usage.completion_tokens,
+            context_completion_tokens=exc.context_audit.token_usage.completion_tokens,
             context_total_tokens=exc.context_audit.token_usage.total_tokens,
             selected_tables=json.dumps(
                 exc.selected_tables,

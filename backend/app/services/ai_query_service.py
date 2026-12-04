@@ -1,3 +1,4 @@
+import logging
 from dataclasses import dataclass
 from typing import Any
 
@@ -33,6 +34,8 @@ from app.services.sql_generator import (
 from app.services.sql_validator import validate_readonly_sql
 
 MAX_SQL_REPAIR_ATTEMPTS = 2
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -199,6 +202,13 @@ def process_ai_query(
         validation = validate_readonly_sql(current_sql)
 
         if not validation.valid:
+            logger.warning(
+                "SQL validation failed: "
+                "reason=%s, sql=%s",
+                validation.message,
+                current_sql,
+            )
+
             raise UnsafeGeneratedSQLError(
                 message=validation.message,
                 generated_sql=current_sql,
