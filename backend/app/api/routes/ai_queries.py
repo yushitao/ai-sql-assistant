@@ -93,6 +93,7 @@ def query_data_with_ai(
             db=db,
             question=request_data.question,
             conversation_history=conversation_history,
+            user_id=current_user.id,
         )
 
         chat_session: ChatSession | None = None

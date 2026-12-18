@@ -16,6 +16,9 @@ from app.services.conversation_context import (
     ConversationHistoryItem,
     resolve_conversation_context,
 )
+from app.services.historical_query_matcher import (
+    find_similar_historical_queries,
+)
 from app.services.result_summarizer import (
     summarize_query_result,
 )
@@ -30,6 +33,10 @@ from app.services.sql_executor import execute_readonly_sql
 from app.services.sql_generator import (
     generate_sql,
     repair_sql,
+)
+from app.services.sql_reuse_validator import (
+    SQLReuseDecision,
+    select_reusable_sql,
 )
 from app.services.sql_validator import validate_readonly_sql
 
@@ -96,6 +103,14 @@ class AIQueryExecutionError(Exception):
         self.schema_fallback_used = schema_fallback_used
         self.context_audit = context_audit
 
+@dataclass(frozen=True)
+class SQLSourceResult:
+    sql: str
+    explanation: str
+    reused: bool
+    source_audit_id: int | None
+    similarity_score: float | None
+
 
 @dataclass
 class AIQueryResult:
@@ -121,13 +136,14 @@ class AIQueryResult:
 
     context_prompt_tokens: int
     context_completion_tokens: int
-    context_total_tokens: str
+    context_total_tokens: int
 
 
 def process_ai_query(
     db: Session,
     question: str,
     conversation_history: list[ConversationHistoryItem] | None = None,
+    user_id: int | None = None,
 ) -> tuple[
     AIQueryResult,
     TokenUsage,
@@ -171,6 +187,60 @@ def process_ai_query(
 
     schema_text = format_schema_for_llm(schema_selection.schema_data)
 
+    reuse_decision = SQLReuseDecision(
+        reused=False,
+        sql_text=None,
+        source_audit_id=None,
+        similarity_score=None,
+        reason="未执行历史SQL匹配",
+    )
+
+    if user_id is not None:
+        match_result = find_similar_historical_queries(
+            db=db,
+            user_id=user_id,
+            current_question=resolved_question,
+            top_k=20,
+            history_limit=500,
+            similarity_threshold=1.0,
+        )
+
+        allowed_tables = {
+            table.lower()
+            for table in schema_selection.selected_tables
+        }
+
+        reuse_decision = select_reusable_sql(
+            current_question=resolved_question,
+            candidates=match_result.candidates,
+            allowed_tables=allowed_tables,
+        )
+
+    if (
+        reuse_decision.reused
+        and reuse_decision.sql_text is not None
+    ):
+        reuse_validation = validate_readonly_sql(
+            reuse_decision.sql_text
+        )
+
+        if not reuse_validation.valid:
+            logger.warning(
+                "SQL reuse validation rejected: "
+                "source_audit_id=%s, reason=%s",
+                reuse_decision.source_audit_id,
+                reuse_validation.message,
+            )
+
+            reuse_decision = SQLReuseDecision(
+                reused=False,
+                sql_text=None,
+                source_audit_id=None,
+                similarity_score=None,
+                reason="历史SQL未通过当前安全校验",
+            )
+
+
     print(
         "SCHEMA SELECTION:",
         {
@@ -181,7 +251,7 @@ def process_ai_query(
     )
 
     # schema_text = format_schema_for_llm(schema_data)
-
+    """
     generated, sql_usage = generate_sql(
         question=resolved_question,
         schema_text=schema_text,
@@ -198,10 +268,90 @@ def process_ai_query(
     repair_count = 0
 
     repair_prompt_version: str | None = None
+    """
+    if (
+        reuse_decision.reused
+        and reuse_decision.sql_text is not None
+    ):
+        sql_source = SQLSourceResult(
+            sql=reuse_decision.sql_text,
+            explanation="复用经过验证的历史SQL",
+            reused=True,
+            source_audit_id=reuse_decision.source_audit_id,
+            similarity_score=reuse_decision.similarity_score,
+        )
+
+        logger.info(
+            "SQL REUSE HIT: "
+            "source_audit_id=%s, similarity=%s",
+            sql_source.source_audit_id,
+            sql_source.similarity_score,
+        )
+    else:
+        generated, sql_usage= generate_sql(
+            question=resolved_question,
+            schema_text=schema_text,
+        )
+
+        total_usage.add(sql_usage)
+
+        sql_source = SQLSourceResult(
+            sql=generated.sql,
+            explanation=generated.explanation,
+            reused=False,
+            source_audit_id=None,
+            similarity_score=None,
+        )
+
+        logger.info(
+            "SQL REUSE MISS: reason=%s",
+            reuse_decision.reason,
+        )
+
+    current_sql = sql_source.sql
+    current_explanation =sql_source.explanation
+
+    repair_count = 0
+    repair_prompt_version: str | None = None
+
+    def fallback_to_generation(
+        reason: str,
+    ) -> SQLSourceResult:
+        logger.warning(
+            "SQL REUSE FALLBACK: reason=%s",
+            reason,
+        )
+
+        generated, generation_usage = generate_sql(
+            question=resolved_question,
+            schema_text=schema_text,
+        )
+
+        total_usage.add(generation_usage)
+
+        return SQLSourceResult(
+            sql=generated.sql,
+            explanation=generated.explanation,
+            reused=False,
+            source_audit_id=None,
+            similarity_score=None,
+        )
+
     while True:
         validation = validate_readonly_sql(current_sql)
 
         if not validation.valid:
+
+            if sql_source.reused:
+                sql_source = fallback_to_generation(
+                    "复用SQL未通过安全校验"
+                )
+
+                current_sql = sql_source.sql
+                current_explanation = sql_source.explanation
+                
+                continue
+
             logger.warning(
                 "SQL validation failed: "
                 "reason=%s, sql=%s",
@@ -246,6 +396,16 @@ def process_ai_query(
             # 清理失败SQL留下的事务状态，
             # 让下一次修复后的SQL可以继续执行。
             db.rollback()
+
+            if sql_source.reused:
+                sql_source = fallback_to_generation(
+                    "历史SQL执行失败"
+                )
+
+                current_sql = sql_source.sql
+                current_explanation = sql_source.explanation
+
+                continue
 
             if repair_count >= MAX_SQL_REPAIR_ATTEMPTS:
                 raise AIQueryExecutionError(
