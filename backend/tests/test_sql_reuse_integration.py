@@ -269,6 +269,12 @@ def test_reuse_hit_skips_generation(
     assert usage.completion_tokens == 20
     assert usage.total_tokens == 60
 
+    assert result.sql_reuse_attempted is True
+    assert result.sql_reused is True
+    assert result.sql_reuse_source_audit_id == 82
+    assert result.sql_reuse_similarity_score == 1.0
+    assert result.sql_reuse_fallback_reason is None
+
 def test_reuse_miss_calls_generator(
     mock_environment,
 ):
@@ -294,7 +300,13 @@ def test_reuse_miss_calls_generator(
     assert usage.completion_tokens == 70
     assert usage.total_tokens == 210
 
-def test_reuse_balidation_failure_fallback(
+    assert result.sql_reuse_attempted is True
+    assert result.sql_reused is False
+    assert result.sql_reuse_source_audit_id is None
+    assert result.sql_reuse_similarity_score is None
+    assert result.sql_reuse_fallback_reason == "no_candidate"
+
+def test_reuse_validation_failure_fallback(
     mock_environment,
 ):
     env = mock_environment
@@ -332,6 +344,11 @@ def test_reuse_balidation_failure_fallback(
     env.repair.assert_not_called()
 
     assert usage.total_tokens == 210
+
+    assert result.sql_reuse_attempted is True
+    assert result.sql_reused is False
+    assert result.sql_reuse_source_audit_id is None
+    assert result.sql_reuse_fallback_reason == "validation_failed"
 
 def test_reuse_execution_failure_fallback(
     mock_environment,
@@ -372,6 +389,11 @@ def test_reuse_execution_failure_fallback(
 
     assert result.generated_sql == GENERATED_SQL
     assert usage.total_tokens == 210
+
+    assert result.sql_reuse_attempted is True
+    assert result.sql_reused is False
+    assert result.sql_reuse_source_audit_id is None
+    assert result.sql_reuse_fallback_reason == "execution_failed"
 
 def test_fallback_then_sql_repair(
     mock_environment,
@@ -415,6 +437,11 @@ def test_fallback_then_sql_repair(
     # Repair: 90
     # Summary: 60
     assert usage.total_tokens == 300
+
+    assert result.sql_reuse_attempted is True
+    assert result.sql_reused is False
+    assert result.sql_reuse_fallback_reason == "execution_failed"
+    assert result.repair_count == 1
 
 def test_reuse_with_context_tokens(
     mock_environment,
@@ -462,9 +489,34 @@ def test_reuse_with_context_tokens(
 
     assert result.context_prompt_tokens == 80
     assert result.context_completion_tokens == 40
+
+    assert result.sql_reuse_attempted is True
+    assert result.sql_reused is True
+    assert result.sql_reuse_source_audit_id == 82
+
     assert result.context_total_tokens == 120
 
     # Context 120 + Summary 60
     assert usage.total_tokens == 180
 
+def test_reuse_not_attempted_without_user(
+    mock_environment,
+):
+    env = mock_environment
+
+    result, _usage = service.process_ai_query(
+        db=env.db,
+        question="统计每个产品的测试数量",
+        user_id=None,
+    )
+
+    env.history.assert_not_called()
+    env.reuse.assert_not_called()
+    env.generator.assert_called_once()
+
+    assert result.sql_reuse_attempted is False
+    assert result.sql_reused is False
+    assert result.sql_reuse_source_audit_id is None
+    assert result.sql_reuse_similarity_score is None
+    assert result.sql_reuse_fallback_reason is None
 

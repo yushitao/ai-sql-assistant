@@ -145,6 +145,40 @@ class SQLAudit(Base):
         nullable=True,
     )
 
+    # ---------------------------------------------------------
+    # SQL Reuse Audit
+    # ---------------------------------------------------------
+
+    # 是否尝试历史SQL匹配
+    sql_reuse_attempted: Mapped[bool | None] = mapped_column(
+        Boolean,
+        nullable=True,
+    )
+
+    # 最终成功使用的SQL是否来自历史复用
+    sql_reused: Mapped[bool | None] = mapped_column(
+        Boolean,
+        nullable=True,
+    )
+
+    # 历史SQL来源审计ID
+    sql_reuse_source_audit_id: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    # 历史问题相似度，范围 0~1
+    sql_reuse_similarity_score: Mapped[float | None] = mapped_column(
+        Float,
+        nullable=True,
+    )
+
+    # 未复用或复用失败的原因
+    sql_reuse_fallback_reason: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
     selected_tables: Mapped[str | None] = mapped_column(
         Text,
         nullable=True,

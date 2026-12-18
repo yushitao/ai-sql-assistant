@@ -165,6 +165,18 @@ def query_data_with_ai(
             context_prompt_tokens=result.context_prompt_tokens,
             context_completion_tokens=result.context_completion_tokens,
             context_total_tokens=result.context_total_tokens,
+
+            sql_reuse_attempted=result.sql_reuse_attempted,
+            sql_reused=result.sql_reused,
+            sql_reuse_source_audit_id=(
+                result.sql_reuse_source_audit_id
+            ),
+            sql_reuse_similarity_score=(
+                result.sql_reuse_similarity_score
+            ),
+            sql_reuse_fallback_reason=(
+                result.sql_reuse_fallback_reason
+            ),
             selected_tables=json.dumps(
                 result.selected_tables,
                 ensure_ascii=False,
@@ -259,6 +271,11 @@ def query_data_with_ai(
             context_prompt_tokens=exc.context_audit.token_usage.prompt_tokens,
             context_completion_tokens=exc.context_audit.token_usage.completion_tokens,
             context_total_tokens=exc.context_audit.token_usage.total_tokens,
+            sql_reuse_attempted=exc.sql_reuse_audit.attempted,
+            sql_reused=exc.sql_reuse_audit.reused,
+            sql_reuse_source_audit_id=exc.sql_reuse_audit.source_audit_id,
+            sql_reuse_similarity_score=exc.sql_reuse_audit.similarity_score,
+            sql_reuse_fallback_reason=exc.sql_reuse_audit.fallback_reason,
             selected_tables=json.dumps(
                 exc.selected_tables,
                 ensure_ascii=False,
@@ -309,6 +326,11 @@ def query_data_with_ai(
             context_prompt_tokens=exc.context_audit.token_usage.prompt_tokens,
             context_completion_tokens=exc.context_audit.token_usage.completion_tokens,
             context_total_tokens=exc.context_audit.token_usage.total_tokens,
+            sql_reuse_attempted=exc.sql_reuse_audit.attempted,
+            sql_reused=exc.sql_reuse_audit.reused,
+            sql_reuse_source_audit_id=exc.sql_reuse_audit.source_audit_id,
+            sql_reuse_similarity_score=exc.sql_reuse_audit.similarity_score,
+            sql_reuse_fallback_reason=exc.sql_reuse_audit.fallback_reason,
             selected_tables=json.dumps(
                 exc.selected_tables,
                 ensure_ascii=False,

@@ -54,6 +54,14 @@ class ContextAuditInfo:
     prompt_version: str
     token_usage: TokenUsage
 
+@dataclass(frozen=True)
+class SQLReuseAuditInfo:
+    attempted: bool
+    reused: bool
+    source_audit_id: int | None
+    similarity_score: float | None
+    fallback_reason: str | None
+
 class UnsafeGeneratedSQLError(Exception):
     def __init__(
         self,
@@ -66,6 +74,7 @@ class UnsafeGeneratedSQLError(Exception):
         selected_tables: list[str],
         schema_fallback_used: bool,
         context_audit: ContextAuditInfo,
+        sql_reuse_audit: SQLReuseAuditInfo,
     ) -> None:
         super().__init__(message)
         self.generated_sql = generated_sql
@@ -76,6 +85,7 @@ class UnsafeGeneratedSQLError(Exception):
         self.selected_tables = list(selected_tables)
         self.schema_fallback_used = schema_fallback_used
         self.context_audit = context_audit
+        self.sql_reuse_audit = sql_reuse_audit
 
 
 class AIQueryExecutionError(Exception):
@@ -91,6 +101,7 @@ class AIQueryExecutionError(Exception):
         selected_tables: list[str],
         schema_fallback_used: bool,
         context_audit: ContextAuditInfo,
+        sql_reuse_audit: SQLReuseAuditInfo,
     ) -> None:
         super().__init__(message)
         self.generated_sql = generated_sql
@@ -102,6 +113,7 @@ class AIQueryExecutionError(Exception):
         self.selected_tables = list(selected_tables)
         self.schema_fallback_used = schema_fallback_used
         self.context_audit = context_audit
+        self.sql_reuse_audit = sql_reuse_audit
 
 @dataclass(frozen=True)
 class SQLSourceResult:
@@ -110,7 +122,6 @@ class SQLSourceResult:
     reused: bool
     source_audit_id: int | None
     similarity_score: float | None
-
 
 @dataclass
 class AIQueryResult:
@@ -138,6 +149,40 @@ class AIQueryResult:
     context_completion_tokens: int
     context_total_tokens: int
 
+    sql_reuse_attempted: bool
+    sql_reused: bool
+    sql_reuse_source_audit_id: int | None
+    sql_reuse_similarity_score: float | None
+    sql_reuse_fallback_reason: str | None
+
+
+def build_sql_reuse_audit(
+    *,
+    attempted: bool,
+    sql_source: SQLSourceResult,
+    fallback_reason: str | None,
+) -> SQLReuseAuditInfo:
+    reused = sql_source.reused
+
+    return SQLReuseAuditInfo(
+        attempted=attempted,
+        reused=reused,
+        source_audit_id=(
+            sql_source.source_audit_id
+            if reused
+            else None
+        ),
+        similarity_score=(
+            sql_source.similarity_score
+            if reused
+            else None
+        ),
+        fallback_reason=(
+            None
+            if reused
+            else fallback_reason
+        ),
+    )
 
 def process_ai_query(
     db: Session,
@@ -187,6 +232,9 @@ def process_ai_query(
 
     schema_text = format_schema_for_llm(schema_selection.schema_data)
 
+    sql_reuse_attempted = False
+    sql_reuse_fallback_reason: str | None = None
+
     reuse_decision = SQLReuseDecision(
         reused=False,
         sql_text=None,
@@ -196,6 +244,8 @@ def process_ai_query(
     )
 
     if user_id is not None:
+        sql_reuse_attempted = True
+
         match_result = find_similar_historical_queries(
             db=db,
             user_id=user_id,
@@ -216,6 +266,13 @@ def process_ai_query(
             allowed_tables=allowed_tables,
         )
 
+        if not reuse_decision.reused:
+            sql_reuse_fallback_reason = (
+                "no_candidate"
+                if not match_result.candidates
+                else "not_eligible"
+            )
+
     if (
         reuse_decision.reused
         and reuse_decision.sql_text is not None
@@ -225,6 +282,8 @@ def process_ai_query(
         )
 
         if not reuse_validation.valid:
+            sql_reuse_fallback_reason = "validation_failed"
+
             logger.warning(
                 "SQL reuse validation rejected: "
                 "source_audit_id=%s, reason=%s",
@@ -370,6 +429,11 @@ def process_ai_query(
                 selected_tables=schema_selection.selected_tables,
                 schema_fallback_used=schema_selection.used_fallback,
                 context_audit=context_audit,
+                sql_reuse_audit=build_sql_reuse_audit(
+                    attempted=sql_reuse_attempted,
+                    sql_source=sql_source,
+                    fallback_reason=sql_reuse_fallback_reason,
+                ),
             )
 
         try:
@@ -398,6 +462,8 @@ def process_ai_query(
             db.rollback()
 
             if sql_source.reused:
+                sql_reuse_fallback_reason = "execution_failed"
+
                 sql_source = fallback_to_generation(
                     "历史SQL执行失败"
                 )
@@ -420,6 +486,11 @@ def process_ai_query(
                     selected_tables=schema_selection.selected_tables,
                     schema_fallback_used=schema_selection.used_fallback,
                     context_audit=context_audit,
+                    sql_reuse_audit=build_sql_reuse_audit(
+                        attempted=sql_reuse_attempted,
+                        sql_source=sql_source,
+                        fallback_reason=sql_reuse_fallback_reason,
+                    ),
                 ) from exc
 
             repaired, repair_usage = repair_sql(
@@ -462,6 +533,12 @@ def process_ai_query(
 
     total_usage.add(summary_usage)
 
+    sql_reuse_audit = build_sql_reuse_audit(
+        attempted=sql_reuse_attempted,
+        sql_source=sql_source,
+        fallback_reason=sql_reuse_fallback_reason,
+    )
+
     result = AIQueryResult(
         generated_sql=current_sql,
         sql_explanation=current_explanation,
@@ -488,6 +565,18 @@ def process_ai_query(
         context_prompt_tokens=context_usage.prompt_tokens,
         context_completion_tokens=context_usage.completion_tokens,
         context_total_tokens=context_usage.total_tokens,
+
+        sql_reuse_attempted=sql_reuse_audit.attempted,
+        sql_reused=sql_reuse_audit.reused,
+        sql_reuse_source_audit_id=(
+            sql_reuse_audit.source_audit_id
+        ),
+        sql_reuse_similarity_score=(
+            sql_reuse_audit.similarity_score
+        ),
+        sql_reuse_fallback_reason=(
+            sql_reuse_audit.fallback_reason
+        ),
     )
 
     return (
