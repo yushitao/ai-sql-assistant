@@ -194,4 +194,40 @@ class ContextQualityMetricsResponse(BaseModel):
     context_token_sample_count: int
     average_context_message_count: float
 
+class SQLReuseFallbackReasonItem(BaseModel):
+    reason: str
+    count: int
+
+class SQLReuseQualityMetricsResponse(BaseModel):
+    # 已有复用审计信息的查询总数
+    total_audited_queries: int
+
+    # 复用尝试
+    reuse_attempted_count: int
+    reuse_attempt_rate: float
+
+    # 最终成功复用
+    reused_count: int
+    reuse_hit_rate: float
+
+    # 成功复用后， SQL执行成功的数量与比例
+    reuse_execution_success_count: int
+    reuse_execution_success_rate: float
+
+    # 未复用查询
+    non_reused_count: int
+
+    # Token 成本
+    average_reused_tokens: float
+    reused_token_sample_count: int
+
+    average_non_reused_tokens: float
+    non_reused_token_sample_count: int
+
+    # 正值表示复用组平均Token较低
+    token_reduction_rate: float | None
+
+    # 回退原因
+    fallback_reason_distribution: list[SQLReuseFallbackReasonItem]
+
 
