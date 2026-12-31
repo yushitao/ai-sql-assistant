@@ -230,27 +230,21 @@ def repair_sql(
 
     except RateLimitError as exc:
         logger.warning(
-            "SQL Repair rate limited:"
-            "model=%s, status_code=%s",
+            "SQL Repair rate limited:model=%s, status_code=%s",
             settings.llm_model,
             exc.status_code,
         )
 
-        raise SQLGenerationError(
-            "SQL修复模型请求受限，请检查API额度"
-        ) from exc
+        raise SQLGenerationError("SQL修复模型请求受限，请检查API额度") from exc
 
     except NotFoundError as exc:
         logger.error(
-            "SQL Repair model not found: "
-            "model=%s, status_code=%s",
+            "SQL Repair model not found: model=%s, status_code=%s",
             settings.llm_model,
             exc.status_code,
         )
 
-        raise SQLGenerationError(
-            "SQL修复模型不可用或路由不存在"
-        ) from exc
+        raise SQLGenerationError("SQL修复模型不可用或路由不存在") from exc
 
     except APITimeoutError as exc:
         logger.warning(
@@ -270,8 +264,7 @@ def repair_sql(
 
     except APIError as exc:
         logger.error(
-            "SQL Repair API failed: "
-            "error_type=%s, status_code=%s, model=%s",
+            "SQL Repair API failed: error_type=%s, status_code=%s, model=%s",
             type(exc).__name__,
             getattr(exc, "status_code", None),
             settings.llm_model,
@@ -330,27 +323,21 @@ def generate_sql(
 
     except RateLimitError as exc:
         logger.warning(
-            "SQL generation rate limited: "
-            "model=%s, status_code=%s",
+            "SQL generation rate limited: model=%s, status_code=%s",
             settings.llm_model,
             exc.status_code,
         )
 
-        raise SQLGenerationError(
-            "大模型请求受到限流，请检查模型额度"
-        ) from exc
+        raise SQLGenerationError("大模型请求受到限流，请检查模型额度") from exc
 
     except NotFoundError as exc:
         logger.error(
-            "SQL generation model not found: "
-            "model=%s, status_code=%s",
+            "SQL generation model not found: model=%s, status_code=%s",
             settings.llm_model,
             exc.status_code,
         )
 
-        raise SQLGenerationError(
-            "当前SQL生成模型不可用或路由不存在"
-        ) from exc
+        raise SQLGenerationError("当前SQL生成模型不可用或路由不存在") from exc
 
     except APITimeoutError as exc:
         logger.warning(
@@ -370,8 +357,7 @@ def generate_sql(
 
     except APIError as exc:
         logger.error(
-            "SQL Generation API failed: "
-            "error_type=%s, status_code=%s, model=%s",
+            "SQL Generation API failed: error_type=%s, status_code=%s, model=%s",
             type(exc).__name__,
             getattr(exc, "status_code", None),
             settings.llm_model,

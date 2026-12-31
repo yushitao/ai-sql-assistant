@@ -66,13 +66,13 @@ NORMALIZATION_RULES = (
     (r"分别有多少次失败", "失败数量"),
     (r"有多少次失败", "失败数量"),
     # 其他数量表达
-    (r"分别有多少次|分别有多少条","数量"),
+    (r"分别有多少次|分别有多少条", "数量"),
     # 排序
     (r"从高到底|由高到底|降序排列|倒序排列", "降序"),
     (r"从低到高|由低到高|升序排列", "升序"),
     # 时间
     (r"最近三十天|近三十天", "最近30天"),
-    (r"最近九十天|近九十天", "最近90天")
+    (r"最近九十天|近九十天", "最近90天"),
 )
 
 
@@ -82,10 +82,14 @@ def normalize_question(
     if not question:
         return ""
 
-    normalized = unicodedata.normalize(
-        "NFKC",
-        question,
-    ).strip().lower()
+    normalized = (
+        unicodedata.normalize(
+            "NFKC",
+            question,
+        )
+        .strip()
+        .lower()
+    )
 
     normalized = re.sub(
         r"\s+",
@@ -143,9 +147,7 @@ def build_character_ngrams(
             continue
 
         for index in range(len(text) - n + 1):
-            tokens.append(
-                text[index:index + n]
-            )
+            tokens.append(text[index : index + n])
 
     return tokens
 
@@ -153,10 +155,7 @@ def build_character_ngrams(
 def build_tfidf_vectors(
     documents: list[str],
 ) -> list[dict[str, float]]:
-    tokenized_documents = [
-        build_character_ngrams(document)
-        for document in documents
-    ]
+    tokenized_documents = [build_character_ngrams(document) for document in documents]
 
     document_count = len(documents)
 
@@ -181,10 +180,7 @@ def build_tfidf_vectors(
         for term, count in term_frequency.items():
             tf = count / total_terms
 
-            idf = math.log(
-                (1 + document_count)
-                / (1 + document_frequency[term])
-            ) + 1
+            idf = math.log((1 + document_count) / (1 + document_frequency[term])) + 1
 
             vector[term] = tf * idf
 
@@ -200,23 +196,13 @@ def cosine_similarity(
     if not vector_a or not vector_b:
         return 0.0
 
-    common_terms = (
-        vector_a.keys()
-        & vector_b.keys()
-    )
+    common_terms = vector_a.keys() & vector_b.keys()
 
-    dot_product = sum(
-        vector_a[term] * vector_b[term]
-        for term in common_terms
-    )
+    dot_product = sum(vector_a[term] * vector_b[term] for term in common_terms)
 
-    norm_a = math.sqrt(
-        sum(value * value for value in vector_a.values())
-    )
+    norm_a = math.sqrt(sum(value * value for value in vector_a.values()))
 
-    norm_b = math.sqrt(
-        sum(value * value for value in vector_b.values())
-    )
+    norm_b = math.sqrt(sum(value * value for value in vector_b.values()))
 
     if norm_a == 0 or norm_b == 0:
         return 0.0
@@ -233,10 +219,7 @@ def extract_time_condition(
     )
 
     if match:
-        return (
-            f"{match.group(1)}"
-            f"{match.group(2)}"
-        )
+        return f"{match.group(1)}{match.group(2)}"
 
     return None
 
@@ -271,13 +254,7 @@ def extract_sort_direction(
 def extract_metric(
     question: str,
 ) -> str | None:
-    if (
-        "平均" in question
-        and (
-            "时长" in question
-            or "时间" in question
-        )
-    ):
+    if "平均" in question and ("时长" in question or "时间" in question):
         return "average_duration"
 
     if "失败" in question and "数量" in question:
@@ -386,10 +363,7 @@ def load_historical_queries(
     seen_keys: set[tuple[str, str]] = set()
 
     for audit in audits:
-        question = (
-            audit.resolved_question
-            or audit.question
-        )
+        question = audit.resolved_question or audit.question
 
         if not question or not question.strip():
             continue
@@ -400,9 +374,7 @@ def load_historical_queries(
             continue
 
         normalized_question = normalize_question(question)
-        normalized_sql = " ".join(
-            sql_text.strip().split()
-        ).rstrip(";")
+        normalized_sql = " ".join(sql_text.strip().split()).rstrip(";")
 
         dedup_key = (
             normalized_question,
@@ -430,21 +402,15 @@ def match_historical_queries(
     current_question: str,
     candidates: list[HistoricalQueryCandidate],
     top_k: int = DEFAULT_TOP_K,
-    similarity_threshold: float = (
-        DEFAULT_SIMILARITY_THRESHOLD
-    ),
+    similarity_threshold: float = (DEFAULT_SIMILARITY_THRESHOLD),
 ) -> HistoricalQueryMatchResult:
     if top_k < 1:
         raise ValueError("top_k必须大于等于1")
 
     if not 0 <= similarity_threshold <= 1:
-        raise ValueError(
-            "similarity_threshold必须在0到1之间"
-        )
+        raise ValueError("similarity_threshold必须在0到1之间")
 
-    normalized_current = normalize_question(
-        current_question
-    )
+    normalized_current = normalize_question(current_question)
 
     if not normalized_current:
         raise ValueError("current_question不能为空")
@@ -460,10 +426,7 @@ def match_historical_queries(
 
     documents = [
         normalized_current,
-        *[
-            candidate.normalized_question
-            for candidate in candidates
-        ],
+        *[candidate.normalized_question for candidate in candidates],
     ]
 
     vectors = build_tfidf_vectors(documents)
@@ -472,15 +435,12 @@ def match_historical_queries(
 
     matches: list[HistoricalQueryMatch] = []
 
-    for candidate,vector in zip(
+    for candidate, vector in zip(
         candidates,
         vectors[1:],
         strict=True,
     ):
-        exact_match = (
-            normalized_current
-            == candidate.normalized_question
-        )
+        exact_match = normalized_current == candidate.normalized_question
 
         similarity = (
             1.0
@@ -494,11 +454,9 @@ def match_historical_queries(
         if similarity < similarity_threshold:
             continue
 
-        compatible,reason = (
-            check_query_compatibility(
-                current_question,
-                candidate.original_question,
-            )
+        compatible, reason = check_query_compatibility(
+            current_question,
+            candidate.original_question,
         )
 
         # 阶段1不授权SQL自动复用。
@@ -506,9 +464,7 @@ def match_historical_queries(
         matches.append(
             HistoricalQueryMatch(
                 audit_id=candidate.audit_id,
-                historical_question=(
-                    candidate.original_question
-                ),
+                historical_question=(candidate.original_question),
                 candidate_sql=candidate.sql_text,
                 similarity_score=round(
                     similarity,
@@ -517,15 +473,13 @@ def match_historical_queries(
                 exact_match=exact_match,
                 eligible_for_reuse=False,
                 rejection_reason=(
-                    reason
-                    if not compatible
-                    else "阶段1仅推荐候选，不允许自动复用"
+                    reason if not compatible else "阶段1仅推荐候选，不允许自动复用"
                 ),
             )
         )
 
     matches.sort(
-        key=lambda item:(
+        key=lambda item: (
             item.similarity_score,
             item.exact_match,
         ),
@@ -538,11 +492,7 @@ def match_historical_queries(
         current_question=current_question,
         normalized_question=normalized_current,
         matched=bool(selected_matches),
-        best_match=(
-            selected_matches[0]
-            if selected_matches
-            else None
-        ),
+        best_match=(selected_matches[0] if selected_matches else None),
         candidates=selected_matches,
     )
 
@@ -553,9 +503,7 @@ def find_similar_historical_queries(
     current_question: str,
     top_k: int = DEFAULT_TOP_K,
     history_limit: int = DEFAULT_HISTORY_LIMIT,
-    similarity_threshold: float = (
-        DEFAULT_SIMILARITY_THRESHOLD
-    ),
+    similarity_threshold: float = (DEFAULT_SIMILARITY_THRESHOLD),
 ) -> HistoricalQueryMatchResult:
     candidates = load_historical_queries(
         db=db,
@@ -569,6 +517,3 @@ def find_similar_historical_queries(
         top_k=top_k,
         similarity_threshold=similarity_threshold,
     )
-
-
-

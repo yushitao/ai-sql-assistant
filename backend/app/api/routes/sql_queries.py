@@ -1326,177 +1326,106 @@ def get_context_quality_metrics(
     _admin_user: AdminUser,
 ) -> ContextQualityMetricsResponse:
     statement = select(
-        func.count(
-            SQLAudit.id
-        ).label(
-            "total_queries"
-        ),
+        func.count(SQLAudit.id).label("total_queries"),
         func.coalesce(
             func.sum(
                 case(
                     (
-                        SQLAudit
-                        .context_attempted
-                        .is_(True),
+                        SQLAudit.context_attempted.is_(True),
                         1,
                     ),
                     else_=0,
                 )
             ),
             0,
-        ).label(
-            "attempted_count"
-        ),
+        ).label("attempted_count"),
         func.coalesce(
             func.sum(
                 case(
                     (
-                        SQLAudit
-                        .context_used
-                        .is_(True),
+                        SQLAudit.context_used.is_(True),
                         1,
                     ),
                     else_=0,
                 )
             ),
             0,
-        ).label(
-            "used_count"
-        ),
+        ).label("used_count"),
         func.coalesce(
             func.sum(
                 case(
                     (
-                        (
-                            SQLAudit
-                            .context_used
-                            .is_(True)
-                        )
-                        & (
-                            SQLAudit
-                            .execution_success
-                            .is_(True)
-                        ),
+                        (SQLAudit.context_used.is_(True))
+                        & (SQLAudit.execution_success.is_(True)),
                         1,
                     ),
                     else_=0,
                 )
             ),
             0,
-        ).label(
-            "context_success_count"
-        ),
+        ).label("context_success_count"),
         func.coalesce(
             func.sum(
                 case(
                     (
-                        (
-                            SQLAudit
-                            .context_used
-                            .is_(False)
-                        )
-                        & (
-                            SQLAudit
-                            .execution_success
-                            .is_(True)
-                        ),
+                        (SQLAudit.context_used.is_(False))
+                        & (SQLAudit.execution_success.is_(True)),
                         1,
                     ),
                     else_=0,
                 )
             ),
             0,
-        ).label(
-            "non_context_success_count"
-        ),
+        ).label("non_context_success_count"),
         func.coalesce(
             func.avg(
                 case(
                     (
-                        SQLAudit
-                        .context_attempted
-                        .is_(True),
-                        SQLAudit
-                        .context_total_tokens,
+                        SQLAudit.context_attempted.is_(True),
+                        SQLAudit.context_total_tokens,
                     ),
                     else_=None,
                 )
             ),
             0.0,
-        ).label(
-            "average_context_tokens"
-        ),
+        ).label("average_context_tokens"),
         func.count(
             case(
                 (
-                    (
-                        SQLAudit.context_attempted.is_(True)
-                    )
-                    & (
-                        SQLAudit.context_total_tokens.is_not(None)
-                    ),
+                    (SQLAudit.context_attempted.is_(True))
+                    & (SQLAudit.context_total_tokens.is_not(None)),
                     SQLAudit.context_total_tokens,
                 ),
                 else_=None,
             )
-        ).label(
-            "context_token_sample_count"
-        ),
+        ).label("context_token_sample_count"),
         func.coalesce(
             func.avg(
                 case(
                     (
-                        SQLAudit
-                        .context_used
-                        .is_(True),
-                        SQLAudit
-                        .context_message_count,
+                        SQLAudit.context_used.is_(True),
+                        SQLAudit.context_message_count,
                     ),
                     else_=None,
                 )
             ),
             0.0,
-        ).label(
-            "average_context_message_count"
-        ),
-    ).where(
-        SQLAudit.context_attempted
-        .is_not(None)
-    )
+        ).label("average_context_message_count"),
+    ).where(SQLAudit.context_attempted.is_not(None))
 
-    row = db.execute(
-        statement
-    ).one()
+    row = db.execute(statement).one()
 
-    total_queries = int(
-        row.total_queries
-        or 0
-    )
+    total_queries = int(row.total_queries or 0)
 
-    attempted_count = int(
-        row.attempted_count
-        or 0
-    )
+    attempted_count = int(row.attempted_count or 0)
 
-    used_count = int(
-        row.used_count
-        or 0
-    )
+    used_count = int(row.used_count or 0)
 
-    context_success_count = int(
-        row.context_success_count
-        or 0
-    )
+    context_success_count = int(row.context_success_count or 0)
 
-    non_context_success_count = int(
-        row.non_context_success_count
-        or 0
-    )
+    non_context_success_count = int(row.non_context_success_count or 0)
 
-    non_context_count = (
-        total_queries
-        - used_count
-    )
+    non_context_count = total_queries - used_count
 
     return ContextQualityMetricsResponse(
         total_versioned_queries=total_queries,
@@ -1521,26 +1450,16 @@ def get_context_quality_metrics(
             non_context_count,
         ),
         average_context_tokens=round(
-            float(
-                row.average_context_tokens
-                or 0.0
-            ),
+            float(row.average_context_tokens or 0.0),
             2,
         ),
-        context_token_sample_count=(
-            int(
-                row.context_token_sample_count
-                or 0
-            )
-        ),
+        context_token_sample_count=(int(row.context_token_sample_count or 0)),
         average_context_message_count=round(
-            float(
-                row.average_context_message_count
-                or 0.0
-            ),
+            float(row.average_context_message_count or 0.0),
             2,
         ),
     )
+
 
 @router.get(
     "/admin/reuse-quality",
@@ -1551,179 +1470,121 @@ def get_sql_reuse_quality_metrics(
     _admin_user: AdminUser,
 ) -> SQLReuseQualityMetricsResponse:
     # 仅统计已经具备SQL复用审计信息的记录
-    audited_filter = (
-        SQLAudit.sql_reuse_attempted.is_not(None)
-    )
+    audited_filter = SQLAudit.sql_reuse_attempted.is_not(None)
 
-    attempted_filter = (
-        SQLAudit.sql_reuse_attempted.is_(True)
-    )
+    attempted_filter = SQLAudit.sql_reuse_attempted.is_(True)
 
-    reused_filter = (
-        SQLAudit.sql_reused.is_(True)
-    )
+    reused_filter = SQLAudit.sql_reused.is_(True)
 
-    non_reused_filter = (
-        SQLAudit.sql_reused.is_(False)
-    )
+    non_reused_filter = SQLAudit.sql_reused.is_(False)
 
     # 统一使用SQLAlchemy条件聚合
-    statement = (
-        select(
-            func.count(
-                SQLAudit.id
-            ).label(
-                "total_audited_queries"
+    statement = select(
+        func.count(SQLAudit.id).label("total_audited_queries"),
+        func.coalesce(
+            func.sum(
+                case(
+                    (
+                        attempted_filter,
+                        1,
+                    ),
+                    else_=0,
+                )
             ),
-
-            func.coalesce(
-                func.sum(
-                    case(
-                        (
-                            attempted_filter,
-                            1,
-                        ),
-                        else_=0,
-                    )
-                ),
-                0,
-            ).label(
-                "reuse_attempted_count"
-            ),
-
-            func.coalesce(
-                func.sum(
-                    case(
-                        (
-                            reused_filter,
-                            1,
-                        ),
-                        else_=0,
-                    )
-                ),
-                0,
-            ).label(
-                "reused_count"
-            ),
-
-            func.coalesce(
-                func.sum(
-                    case(
-                        (
-                            reused_filter
-                            & SQLAudit.execution_success.is_(True),
-                            1,
-                        ),
-                        else_=0,
-                    )
-                ),
-                0,
-            ).label(
-                "reuse_execution_success_count"
-            ),
-
-            func.coalesce(
-                func.sum(
-                    case(
-                        (
-                            non_reused_filter,
-                            1,
-                        ),
-                        else_=0,
-                    )
-                ),
-                0,
-            ).label(
-                "non_reused_count"
-            ),
-
-            func.avg(
+            0,
+        ).label("reuse_attempted_count"),
+        func.coalesce(
+            func.sum(
                 case(
                     (
                         reused_filter,
-                        SQLAudit.total_tokens,
+                        1,
                     ),
-                    else_=None,
+                    else_=0,
                 )
-            ).label(
-                "average_reused_tokens"
             ),
-
-            func.count(
+            0,
+        ).label("reused_count"),
+        func.coalesce(
+            func.sum(
                 case(
                     (
-                        reused_filter
-                        & SQLAudit.total_tokens.is_not(None),
-                        SQLAudit.id,
+                        reused_filter & SQLAudit.execution_success.is_(True),
+                        1,
                     ),
-                    else_=None,
+                    else_=0,
                 )
-            ).label(
-                "reused_token_sample_count"
             ),
-
-            func.avg(
+            0,
+        ).label("reuse_execution_success_count"),
+        func.coalesce(
+            func.sum(
                 case(
                     (
                         non_reused_filter,
-                        SQLAudit.total_tokens,
+                        1,
                     ),
-                    else_=None,
+                    else_=0,
                 )
-            ).label(
-                "average_non_reused_tokens"
             ),
-
-            func.count(
-                case(
-                    (
-                        non_reused_filter
-                        & SQLAudit.total_tokens.is_not(None),
-                        SQLAudit.id,
-                    ),
-                    else_=None,
-                )
-            ).label(
-                "non_reused_token_sample_count"
-            ),
-        )
-        .where(audited_filter)
-    )
+            0,
+        ).label("non_reused_count"),
+        func.avg(
+            case(
+                (
+                    reused_filter,
+                    SQLAudit.total_tokens,
+                ),
+                else_=None,
+            )
+        ).label("average_reused_tokens"),
+        func.count(
+            case(
+                (
+                    reused_filter & SQLAudit.total_tokens.is_not(None),
+                    SQLAudit.id,
+                ),
+                else_=None,
+            )
+        ).label("reused_token_sample_count"),
+        func.avg(
+            case(
+                (
+                    non_reused_filter,
+                    SQLAudit.total_tokens,
+                ),
+                else_=None,
+            )
+        ).label("average_non_reused_tokens"),
+        func.count(
+            case(
+                (
+                    non_reused_filter & SQLAudit.total_tokens.is_not(None),
+                    SQLAudit.id,
+                ),
+                else_=None,
+            )
+        ).label("non_reused_token_sample_count"),
+    ).where(audited_filter)
 
     row = db.execute(statement).one()
 
-    total_audited_queries = int(
-        row.total_audited_queries or 0
-    )
+    total_audited_queries = int(row.total_audited_queries or 0)
 
-    reuse_attempted_count = int(
-        row.reuse_attempted_count or 0
-    )
+    reuse_attempted_count = int(row.reuse_attempted_count or 0)
 
-    reused_count = int(
-        row.reused_count or 0
-    )
+    reused_count = int(row.reused_count or 0)
 
-    reuse_execution_success_count = int(
-        row.reuse_execution_success_count or 0
-    )
+    reuse_execution_success_count = int(row.reuse_execution_success_count or 0)
 
-    non_reused_count = int(
-        row.non_reused_count or 0
-    )
+    non_reused_count = int(row.non_reused_count or 0)
 
-    reused_token_sample_count = int(
-        row.reused_token_sample_count or 0
-    )
+    reused_token_sample_count = int(row.reused_token_sample_count or 0)
 
-    non_reused_token_sample_count = int(
-        row.non_reused_token_sample_count or 0
-    )
+    non_reused_token_sample_count = int(row.non_reused_token_sample_count or 0)
 
     average_reused_tokens = (
-        float(row.average_reused_tokens)
-        if reused_token_sample_count > 0
-        else 0.0
+        float(row.average_reused_tokens) if reused_token_sample_count > 0 else 0.0
     )
 
     average_non_reused_tokens = (
@@ -1741,10 +1602,7 @@ def get_sql_reuse_quality_metrics(
         and average_non_reused_tokens > 0
     ):
         token_reduction_rate = round(
-            (
-                average_non_reused_tokens
-                - average_reused_tokens
-            )
+            (average_non_reused_tokens - average_reused_tokens)
             / average_non_reused_tokens
             * 100,
             2,
@@ -1753,12 +1611,8 @@ def get_sql_reuse_quality_metrics(
     # 按稳定的回退原因代码分组
     fallback_statement = (
         select(
-            SQLAudit.sql_reuse_fallback_reason.label(
-                "reason"
-            ),
-            func.count(SQLAudit.id).label(
-                "reason_count"
-            ),
+            SQLAudit.sql_reuse_fallback_reason.label("reason"),
+            func.count(SQLAudit.id).label("reason_count"),
         )
         .where(
             audited_filter,
@@ -1766,18 +1620,14 @@ def get_sql_reuse_quality_metrics(
             SQLAudit.sql_reused.is_(False),
             SQLAudit.sql_reuse_fallback_reason.is_not(None),
         )
-        .group_by(
-            SQLAudit.sql_reuse_fallback_reason
-        )
+        .group_by(SQLAudit.sql_reuse_fallback_reason)
         .order_by(
             func.count(SQLAudit.id).desc(),
             SQLAudit.sql_reuse_fallback_reason.asc(),
         )
     )
 
-    fallback_rows = db.execute(
-        fallback_statement
-    ).all()
+    fallback_rows = db.execute(fallback_statement).all()
 
     fallback_distribution = [
         SQLReuseFallbackReasonItem(
@@ -1788,51 +1638,35 @@ def get_sql_reuse_quality_metrics(
     ]
 
     return SQLReuseQualityMetricsResponse(
-        total_audited_queries = total_audited_queries,
-
+        total_audited_queries=total_audited_queries,
         reuse_attempted_count=reuse_attempted_count,
         reuse_attempt_rate=calculate_rate(
             reuse_attempted_count,
             total_audited_queries,
         ),
-
         reused_count=reused_count,
         reuse_hit_rate=calculate_rate(
             reused_count,
             reuse_attempted_count,
         ),
-
-        reuse_execution_success_count=(
-            reuse_execution_success_count
-        ),
+        reuse_execution_success_count=(reuse_execution_success_count),
         reuse_execution_success_rate=calculate_rate(
             reuse_execution_success_count,
             reused_count,
         ),
-
         non_reused_count=non_reused_count,
-
         average_reused_tokens=round(
             average_reused_tokens,
             2,
         ),
-        reused_token_sample_count=(
-            reused_token_sample_count
-        ),
-
+        reused_token_sample_count=(reused_token_sample_count),
         average_non_reused_tokens=round(
             average_non_reused_tokens,
             2,
         ),
-        non_reused_token_sample_count=(
-            non_reused_token_sample_count
-        ),
-
+        non_reused_token_sample_count=(non_reused_token_sample_count),
         token_reduction_rate=token_reduction_rate,
-
-        fallback_reason_distribution=(
-            fallback_distribution
-        ),
+        fallback_reason_distribution=(fallback_distribution),
     )
 
 

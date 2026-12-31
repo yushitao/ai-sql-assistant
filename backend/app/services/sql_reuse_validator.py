@@ -15,12 +15,8 @@ class SQLReuseValidationResult:
 
 # 阶段2首版仅支持明确的分组计数问题。
 QUESTION_PATTERNS = {
-    "product": re.compile(
-        r"^每个产品测试数量$"
-    ),
-    "station": re.compile(
-        r"^每个站点测试数量$"
-    ),
+    "product": re.compile(r"^每个产品测试数量$"),
+    "station": re.compile(r"^每个站点测试数量$"),
 }
 
 
@@ -48,13 +44,9 @@ SIMPLE_COUNT_SQL_PATTERN = re.compile(
 def get_question_dimension(
     question: str,
 ) -> str | None:
-    normalized = normalize_question(
-        question
-    )
+    normalized = normalize_question(question)
 
-    for dimension, pattern in (
-        QUESTION_PATTERNS.items()
-    ):
+    for dimension, pattern in QUESTION_PATTERNS.items():
         if pattern.fullmatch(normalized):
             return dimension
 
@@ -68,19 +60,12 @@ def validate_sql_reuse(
     allowed_tables: set[str],
 ) -> SQLReuseValidationResult:
 
-    current_normalized = normalize_question(
-        current_question
-    )
+    current_normalized = normalize_question(current_question)
 
-    historical_normalized = normalize_question(
-        historical_question
-    )
+    historical_normalized = normalize_question(historical_question)
 
     # 1.必须是标准化后的精确匹配。
-    if (
-        current_normalized
-        != historical_normalized
-    ):
+    if current_normalized != historical_normalized:
         return SQLReuseValidationResult(
             eligible=False,
             reason="当前问题与历史问题不完全等价",
@@ -88,9 +73,7 @@ def validate_sql_reuse(
         )
 
     # 2. 当前问题必须属于首版白名单。
-    dimension = get_question_dimension(
-        current_question
-    )
+    dimension = get_question_dimension(current_question)
 
     if dimension is None:
         return SQLReuseValidationResult(
@@ -100,9 +83,7 @@ def validate_sql_reuse(
         )
 
     # 3. 严格匹配 SQL 结构。
-    match = SIMPLE_COUNT_SQL_PATTERN.fullmatch(
-        candidate_sql.strip()
-    )
+    match = SIMPLE_COUNT_SQL_PATTERN.fullmatch(candidate_sql.strip())
 
     if match is None:
         return SQLReuseValidationResult(
@@ -111,23 +92,14 @@ def validate_sql_reuse(
             validated_sql=None,
         )
 
-    sql_dimension = (
-        match.group("dimension").lower()
-    )
+    sql_dimension = match.group("dimension").lower()
 
-    group_dimension = (
-        match.group("group_dimension").lower()
-    )
+    group_dimension = match.group("group_dimension").lower()
 
-    table_name = (
-        match.group("table").lower()
-    )
+    table_name = match.group("table").lower()
 
     # 4. 检查统计维度。
-    if (
-        sql_dimension != dimension
-        or group_dimension != dimension
-    ):
+    if sql_dimension != dimension or group_dimension != dimension:
         return SQLReuseValidationResult(
             eligible=False,
             reason="SQL统计维度与问题不一致",
@@ -135,10 +107,7 @@ def validate_sql_reuse(
         )
 
     # 5. 检查当前允许的数据表。
-    normalized_allowed_tables = {
-        table.lower()
-        for table in allowed_tables
-    }
+    normalized_allowed_tables = {table.lower() for table in allowed_tables}
 
     if table_name not in normalized_allowed_tables:
         return SQLReuseValidationResult(
@@ -191,7 +160,7 @@ def select_reusable_sql(
         )
 
         if not validation.eligible:
-             continue
+            continue
 
         return SQLReuseDecision(
             reused=True,
@@ -208,4 +177,3 @@ def select_reusable_sql(
         similarity_score=None,
         reason="没有符合安全要求的历史SQL",
     )
-

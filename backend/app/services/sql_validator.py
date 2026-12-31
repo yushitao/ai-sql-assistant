@@ -97,10 +97,11 @@ def contains_forbidden_keyword(sql: str) -> str | None:
 
     return None
 
+
 def contains_forbidden_pattern(
     sql: str,
 ) -> str | None:
-    for(
+    for (
         pattern_name,
         pattern,
     ) in FORBIDDEN_PATTERNS.items():
@@ -177,10 +178,7 @@ def validate_readonly_sql(sql: str) -> SQLValidationResult:
     if forbidden_pattern is not None:
         return SQLValidationResult(
             valid=False,
-            message=(
-                "检测到禁止语句："
-                f"{forbidden_pattern}"
-            ),
+            message=(f"检测到禁止语句：{forbidden_pattern}"),
             statement_type=statement_type,
         )
 

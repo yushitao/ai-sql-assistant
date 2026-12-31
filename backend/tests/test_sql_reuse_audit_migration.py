@@ -7,13 +7,9 @@ from scripts.migrate_sql_reuse_audit import (
 
 
 def test_sql_reuse_audit_migration(tmp_path):
-    database_path = (
-        tmp_path / "test_reuse_migration.db"
-    )
+    database_path = tmp_path / "test_reuse_migration.db"
 
-    connection = sqlite3.connect(
-        database_path
-    )
+    connection = sqlite3.connect(database_path)
 
     connection.execute(
         """
@@ -48,38 +44,25 @@ def test_sql_reuse_audit_migration(tmp_path):
     connection.close()
 
     # 第一次迁移
-    added_columns = migrate_database(
-        database_path
-    )
+    added_columns = migrate_database(database_path)
 
     assert len(added_columns) == 5
 
-    assert set(added_columns) == set(
-        NEW_COLUMNS
-    )
+    assert set(added_columns) == set(NEW_COLUMNS)
 
     # 第二次迁移，验证幂等性
-    second_added = migrate_database(
-        database_path
-    )
+    second_added = migrate_database(database_path)
 
     assert second_added == []
 
-    connection = sqlite3.connect(
-        database_path
-    )
+    connection = sqlite3.connect(database_path)
 
     try:
         columns = {
-            row[1]
-            for row in connection.execute(
-                "PRAGMA table_info(sql_audits)"
-            )
+            row[1] for row in connection.execute("PRAGMA table_info(sql_audits)")
         }
 
-        assert set(
-            NEW_COLUMNS
-        ).issubset(columns)
+        assert set(NEW_COLUMNS).issubset(columns)
 
         row = connection.execute(
             """
@@ -98,9 +81,7 @@ def test_sql_reuse_audit_migration(tmp_path):
 
         assert row[0] == 1
 
-        assert row[1] == (
-            "统计每个产品的测试数量"
-        )
+        assert row[1] == ("统计每个产品的测试数量")
 
         # 历史数据保持NULL
         assert row[2:] == (
@@ -113,5 +94,3 @@ def test_sql_reuse_audit_migration(tmp_path):
 
     finally:
         connection.close()
-
-

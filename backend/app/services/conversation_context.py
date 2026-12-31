@@ -71,6 +71,7 @@ class ChatMessageLike(Protocol):
     question: str
     summary: str | None
 
+
 class ConversationContextRateLimitError(
     ConversationContextError,
 ):
@@ -415,8 +416,7 @@ def resolve_conversation_context(
 
     except RateLimitError as exc:
         raise ConversationContextRateLimitError(
-            "大模型请求额度已用完，"
-            "请在额度重置后重试"
+            "大模型请求额度已用完，请在额度重置后重试"
         ) from exc
 
     except APITimeoutError as exc:

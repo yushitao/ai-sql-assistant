@@ -165,18 +165,11 @@ def query_data_with_ai(
             context_prompt_tokens=result.context_prompt_tokens,
             context_completion_tokens=result.context_completion_tokens,
             context_total_tokens=result.context_total_tokens,
-
             sql_reuse_attempted=result.sql_reuse_attempted,
             sql_reused=result.sql_reused,
-            sql_reuse_source_audit_id=(
-                result.sql_reuse_source_audit_id
-            ),
-            sql_reuse_similarity_score=(
-                result.sql_reuse_similarity_score
-            ),
-            sql_reuse_fallback_reason=(
-                result.sql_reuse_fallback_reason
-            ),
+            sql_reuse_source_audit_id=(result.sql_reuse_source_audit_id),
+            sql_reuse_similarity_score=(result.sql_reuse_similarity_score),
+            sql_reuse_fallback_reason=(result.sql_reuse_fallback_reason),
             selected_tables=json.dumps(
                 result.selected_tables,
                 ensure_ascii=False,
@@ -206,10 +199,7 @@ def query_data_with_ai(
         db.rollback()
 
         logger.warning(
-            (
-                "Conversation context rate limited: "
-                "user_id=%s, session_id=%s"
-            ),
+            ("Conversation context rate limited: user_id=%s, session_id=%s"),
             current_user.id,
             request_data.session_id,
         )

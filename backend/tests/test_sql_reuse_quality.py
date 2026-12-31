@@ -14,9 +14,7 @@ from sqlalchemy import (
 
 
 def test_sql_reuse_quality_aggregation() -> None:
-    engine = create_engine(
-        "sqlite+pysqlite:///:memory:"
-    )
+    engine = create_engine("sqlite+pysqlite:///:memory:")
 
     metadata = MetaData()
 
@@ -93,51 +91,37 @@ def test_sql_reuse_quality_aggregation() -> None:
             records,
         )
 
-    statement = (
-        select(
-            func.count(audits.c.id).label(
-                "total"
+    statement = select(
+        func.count(audits.c.id).label("total"),
+        func.coalesce(
+            func.sum(
+                case(
+                    (
+                        audits.c.sql_reuse_attempted.is_(True),
+                        1,
+                    ),
+                    else_=0,
+                )
             ),
-            func.coalesce(
-                func.sum(
-                    case(
-                        (
-                            audits.c.sql_reuse_attempted.is_(True),
-                            1,
-                        ),
-                        else_=0,
-                    )
-                ),
-                0,
-            ).label(
-                "attempted"
+            0,
+        ).label("attempted"),
+        func.coalesce(
+            func.sum(
+                case(
+                    (
+                        audits.c.sql_reused.is_(True),
+                        1,
+                    ),
+                    else_=0,
+                )
             ),
-            func.coalesce(
-                func.sum(
-                    case(
-                        (
-                            audits.c.sql_reused.is_(True),
-                            1,
-                        ),
-                        else_=0,
-                    )
-                ),
-                0,
-            ).label(
-                "reused"
-            ),
-        )
-        .where(
-            audits.c.sql_reuse_attempted.is_not(None)
-        )
-    )
+            0,
+        ).label("reused"),
+    ).where(audits.c.sql_reuse_attempted.is_not(None))
 
     with engine.connect() as connection:
-        row = connection.execute(
-            statement
-        ).one()
+        row = connection.execute(statement).one()
 
     assert row.total == 3
     assert row.attempted == 2
     assert row.reused == 1
-

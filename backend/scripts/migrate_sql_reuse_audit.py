@@ -15,13 +15,9 @@ def migrate_database(
     database_path: Path,
 ) -> list:
     if not database_path.is_file():
-        raise FileNotFoundError(
-            f"数据库文件不存在：{database_path}"
-        )
+        raise FileNotFoundError(f"数据库文件不存在：{database_path}")
 
-    connection = sqlite3.connect(
-        str(database_path)
-    )
+    connection = sqlite3.connect(str(database_path))
 
     added_columns: list[str] = []
 
@@ -36,38 +32,25 @@ def migrate_database(
         ).fetchone()[0]
 
         if not table_exists:
-            raise RuntimeError(
-                "数据库中不存在sql_audits表"
-            )
+            raise RuntimeError("数据库中不存在sql_audits表")
 
         existing_columns = {
             row[1]
-            for row in connection.execute(
-                "PRAGMA table_info(sql_audits)"
-            ).fetchall()
+            for row in connection.execute("PRAGMA table_info(sql_audits)").fetchall()
         }
 
         for column_name, column_type in NEW_COLUMNS.items():
             if column_name in existing_columns:
-                print(
-                    f"[SKIP] {column_name}已存在"
-                )
+                print(f"[SKIP] {column_name}已存在")
                 continue
 
-            sql = (
-                f"ALTER TABLE sql_audits "
-                f"ADD COLUMN {column_name} {column_type}"
-            )
+            sql = f"ALTER TABLE sql_audits ADD COLUMN {column_name} {column_type}"
 
             connection.execute(sql)
 
-            added_columns.append(
-                column_name
-            )
+            added_columns.append(column_name)
 
-            print(
-                f"[ADD] {column_name} {column_type}"
-            )
+            print(f"[ADD] {column_name} {column_type}")
 
         connection.commit()
 
@@ -82,9 +65,7 @@ def migrate_database(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="SQL复用审计字段数据库迁移"
-    )
+    parser = argparse.ArgumentParser(description="SQL复用审计字段数据库迁移")
 
     parser.add_argument(
         "--database",
@@ -106,9 +87,7 @@ def main() -> None:
         database_path,
     )
 
-    added_columns = migrate_database(
-        database_path
-    )
+    added_columns = migrate_database(database_path)
 
     print("-" * 60)
 
@@ -117,12 +96,8 @@ def main() -> None:
         len(added_columns),
     )
 
-    print(
-        "MIGRATION COMPLETED"
-    )
+    print("MIGRATION COMPLETED")
 
 
 if __name__ == "__main__":
     main()
-
-

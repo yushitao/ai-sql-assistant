@@ -35,11 +35,11 @@ class SQLAuditResponse(BaseModel):
     generation_prompt_version: str | None = None
     repair_prompt_version: str | None = None
     summary_prompt_version: str | None = None
-    resolved_question: str | None =None
+    resolved_question: str | None = None
     context_attempted: bool | None = None
     context_used: bool | None = None
     context_message_count: int | None = None
-    context_prompt_version: str | None =None
+    context_prompt_version: str | None = None
     context_prompt_tokens: int | None = None
     context_completion_tokens: int | None = None
     context_total_tokens: int | None = None
@@ -199,9 +199,11 @@ class ContextQualityMetricsResponse(BaseModel):
     context_token_sample_count: int
     average_context_message_count: float
 
+
 class SQLReuseFallbackReasonItem(BaseModel):
     reason: str
     count: int
+
 
 class SQLReuseQualityMetricsResponse(BaseModel):
     # 已有复用审计信息的查询总数
@@ -234,5 +236,3 @@ class SQLReuseQualityMetricsResponse(BaseModel):
 
     # 回退原因
     fallback_reason_distribution: list[SQLReuseFallbackReasonItem]
-
-

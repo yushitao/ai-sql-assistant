@@ -77,9 +77,7 @@ def mock_environment(monkeypatch):
     )
 
     # 2. Schema 获取
-    schema_mock = MagicMock(
-        return_value={"test_results": {}}
-    )
+    schema_mock = MagicMock(return_value={"test_results": {}})
 
     monkeypatch.setattr(
         service,
@@ -95,9 +93,7 @@ def mock_environment(monkeypatch):
         used_fallback=False,
     )
 
-    selector_mock = MagicMock(
-        return_value=selection
-    )
+    selector_mock = MagicMock(return_value=selection)
 
     monkeypatch.setattr(
         service,
@@ -112,11 +108,7 @@ def mock_environment(monkeypatch):
     )
 
     # 4. 历史候选
-    history_mock = MagicMock(
-        return_value=SimpleNamespace(
-            candidates=[]
-        )
-    )
+    history_mock = MagicMock(return_value=SimpleNamespace(candidates=[]))
 
     monkeypatch.setattr(
         service,
@@ -125,9 +117,7 @@ def mock_environment(monkeypatch):
     )
 
     # 5. 默认不复用
-    reuse_mock = MagicMock(
-        return_value=make_reuse_decision(False)
-    )
+    reuse_mock = MagicMock(return_value=make_reuse_decision(False))
 
     monkeypatch.setattr(
         service,
@@ -142,7 +132,7 @@ def mock_environment(monkeypatch):
                 sql=GENERATED_SQL,
                 explanation="Mock生成SQL",
             ),
-            make_usage(100,50),
+            make_usage(100, 50),
         )
     )
 
@@ -170,9 +160,7 @@ def mock_environment(monkeypatch):
     execution_mock = MagicMock(
         return_value=SimpleNamespace(
             columns=["product", "test_count"],
-            rows=[
-                {"product": "product-A", "test_count": 2}
-            ],
+            rows=[{"product": "product-A", "test_count": 2}],
             row_count=1,
             execution_time_ms=1.5,
             truncated=False,
@@ -206,7 +194,7 @@ def mock_environment(monkeypatch):
     summary_mock = MagicMock(
         return_value=(
             "查询成功，共返回1条记录",
-            make_usage(40,20),
+            make_usage(40, 20),
         )
     )
 
@@ -229,6 +217,7 @@ def mock_environment(monkeypatch):
         repair=repair_mock,
         summary=summary_mock,
     )
+
 
 def test_reuse_hit_skips_generation(
     mock_environment,
@@ -275,6 +264,7 @@ def test_reuse_hit_skips_generation(
     assert result.sql_reuse_similarity_score == 1.0
     assert result.sql_reuse_fallback_reason is None
 
+
 def test_reuse_miss_calls_generator(
     mock_environment,
 ):
@@ -285,7 +275,7 @@ def test_reuse_miss_calls_generator(
     result, usage = service.process_ai_query(
         db=env.db,
         question="统计每个产品的测试数量",
-        user_id =2,
+        user_id=2,
     )
 
     env.generator.assert_called_once()
@@ -305,6 +295,7 @@ def test_reuse_miss_calls_generator(
     assert result.sql_reuse_source_audit_id is None
     assert result.sql_reuse_similarity_score is None
     assert result.sql_reuse_fallback_reason == "no_candidate"
+
 
 def test_reuse_validation_failure_fallback(
     mock_environment,
@@ -350,6 +341,7 @@ def test_reuse_validation_failure_fallback(
     assert result.sql_reuse_source_audit_id is None
     assert result.sql_reuse_fallback_reason == "validation_failed"
 
+
 def test_reuse_execution_failure_fallback(
     mock_environment,
 ):
@@ -357,14 +349,10 @@ def test_reuse_execution_failure_fallback(
 
     env.reuse.return_value = make_reuse_decision(True)
 
-    successful_execution = (
-        env.execution.return_value
-    )
+    successful_execution = env.execution.return_value
 
     env.execution.side_effect = [
-        SQLAlchemyError(
-            "Mock历史SQL执行失败"
-        ),
+        SQLAlchemyError("Mock历史SQL执行失败"),
         successful_execution,
     ]
 
@@ -384,7 +372,7 @@ def test_reuse_execution_failure_fallback(
     # 复用失败不应直接触发SQL Repair
     env.repair.assert_not_called()
 
-    #数据库异常后应该回滚
+    # 数据库异常后应该回滚
     env.db.rollback.assert_called()
 
     assert result.generated_sql == GENERATED_SQL
@@ -395,6 +383,7 @@ def test_reuse_execution_failure_fallback(
     assert result.sql_reuse_source_audit_id is None
     assert result.sql_reuse_fallback_reason == "execution_failed"
 
+
 def test_fallback_then_sql_repair(
     mock_environment,
 ):
@@ -402,17 +391,11 @@ def test_fallback_then_sql_repair(
 
     env.reuse.return_value = make_reuse_decision(True)
 
-    successful_execution = (
-        env.execution.return_value
-    )
+    successful_execution = env.execution.return_value
 
     env.execution.side_effect = [
-        SQLAlchemyError(
-            "历史SQL执行失败"
-        ),
-        SQLAlchemyError(
-            "重新生成SQL执行失败"
-        ),
+        SQLAlchemyError("历史SQL执行失败"),
+        SQLAlchemyError("重新生成SQL执行失败"),
         successful_execution,
     ]
 
@@ -442,6 +425,7 @@ def test_fallback_then_sql_repair(
     assert result.sql_reused is False
     assert result.sql_reuse_fallback_reason == "execution_failed"
     assert result.repair_count == 1
+
 
 def test_reuse_with_context_tokens(
     mock_environment,
@@ -499,6 +483,7 @@ def test_reuse_with_context_tokens(
     # Context 120 + Summary 60
     assert usage.total_tokens == 180
 
+
 def test_reuse_not_attempted_without_user(
     mock_environment,
 ):
@@ -519,4 +504,3 @@ def test_reuse_not_attempted_without_user(
     assert result.sql_reuse_source_audit_id is None
     assert result.sql_reuse_similarity_score is None
     assert result.sql_reuse_fallback_reason is None
-
