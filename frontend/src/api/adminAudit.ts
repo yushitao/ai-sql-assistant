@@ -19,13 +19,18 @@ export interface SQLAudit {
 	repair_prompt_version: string | null;
 	summary_prompt_version: string | null;
 	resolved_question: string | null;
-	context_attempted: string | null;
-	context_used: string | null;
+	context_attempted: boolean | null;
+	context_used: boolean | null;
 	context_message_count: number | null;
 	context_prompt_version: string | null;
 	context_prompt_tokens: number | null;
 	context_completion_tokens: number | null;
 	context_total_tokens: number | null;
+	sql_reuse_attempted: boolean | null;
+	sql_reused: boolean | null;
+	sql_reuse_source_audit_id: number | null;
+	sql_reuse_similarity_score: number | null;
+	sql_reuse_fallback_reason: string | null;
 	selected_tables: string | null;
 	selected_table_count: number | null;
 	schema_fallback_used: boolean | null;
@@ -184,6 +189,36 @@ export interface ContextQualityMetrics {
 	average_context_message_count: number;
 }
 
+export interface SQLReuseFallbackReasonItem {
+	reason: string;
+	count: number;
+}
+
+export interface SQLReuseQualityMetrics {
+	total_audited_queries: number;
+
+	reuse_attempted_count: number;
+	reuse_attempt_rate: number;
+
+	reused_count: number;
+	reuse_hit_rate: number;
+
+	reuse_execution_success_count: number;
+	reuse_execution_success_rate: number;
+
+	non_reused_count: number;
+
+	average_reused_tokens: number;
+	reused_token_sample_count: number;
+
+	average_non_reused_tokens: number;
+	non_reused_token_sample_count: number;
+
+	token_reduction_rate: number | null;
+
+	fallback_reason_distribution: SQLReuseFallbackReasonItem[];
+}
+
 export async function getAuditHistory(
 	params?: AuditHistoryParams,
 ):
@@ -337,5 +372,15 @@ export async function getContextQualityMetrics():
 		return response.data;
 	}
 
+export async function getSQLReuseQuality():
+	Promise<SQLReuseQualityMetrics> {
+		const response =
+			await client.get<
+				SQLReuseQualityMetrics
+				>(
+					"/sql/admin/reuse-quality"
+				);
 
+		return response.data;
+	}
 

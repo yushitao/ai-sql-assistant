@@ -43,9 +43,14 @@ class SQLAuditResponse(BaseModel):
     context_prompt_tokens: int | None = None
     context_completion_tokens: int | None = None
     context_total_tokens: int | None = None
+    sql_reuse_attempted: bool | None = None
+    sql_reused: bool | None = None
+    sql_reuse_source_audit_id: int | None = None
+    sql_reuse_similarity_score: float | None = None
+    sql_reuse_fallback_reason: str | None = None
     selected_tables: str | None = None
     selected_table_count: int | None = None
-    chema_fallback_used: bool | None = None
+    schema_fallback_used: bool | None = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)

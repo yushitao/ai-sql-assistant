@@ -41,6 +41,7 @@ import {
 	getAuditQualityTrend,
 	getContextQualityMetrics,
 	getPromptVersionQuality,
+	getSQLReuseQuality,
 	getTopQuestions,
 	type SQLAudit,
 	type SQLAuditStats,
@@ -53,6 +54,7 @@ import {
 	type ContextQualityMetrics,
 	type PromptVersionQualityItem,
 	type PromptVersionQualityResponse,
+	type SQLReuseQualityMetrics,
 	type TopQuestionItem,
 } from "../api/adminAudit";
 
@@ -61,6 +63,14 @@ import {
 	getCurrentUser,
 } from "../api/user";
  */
+
+const SQL_REUSE_REASON_LABELS: Record<string, string> = {
+	no_candidate: "未找到历史候选",
+	not_eligible: "候选不符合复用规则",
+	validation_failed: "SQL安全校验失败",
+	execution_failed: "历史SQL执行失败",
+};
+
 function parseSelectedTables(
 	value: string | null,
 ): string[] {
@@ -230,6 +240,16 @@ function AdminAuditPage() {
 	const [
 		contextQualityLoading,
 		setContextQualityLoading,
+	] = useState(false);
+
+	const [
+		sqlReuseQuality,
+		setSQLReuseQuality,
+	] = useState<SQLReuseQualityMetrics | null>(null);
+
+	const [
+		sqlReuseLoading,
+		setSQLReuseLoading,
 	] = useState(false);
 
 	const [
@@ -482,6 +502,30 @@ function AdminAuditPage() {
 		[],
 	);
 
+	const loadSQLReuseQuality = useCallback(
+		async () => {
+			setSQLReuseLoading(true);
+
+			try {
+				const data = 
+					await getSQLReuseQuality();
+				setSQLReuseQuality(data);
+			} catch(error) {
+				console.error(
+					"SQL reuse quality loading failed",
+					error,
+				);
+
+				message.error(
+					"SQL复用质量统计加载失败"
+				);
+			} finally {
+				setSQLReuseLoading(false);
+			}
+		},
+		[],
+	);
+
 	const handleExport =
 		async () => {
 			try {
@@ -618,6 +662,10 @@ function AdminAuditPage() {
 	useEffect(() => {
 		void loadContextQuality();
 	},[loadContextQuality]);
+
+	useEffect(() => {
+		void loadSQLReuseQuality();
+	},[loadSQLReuseQuality]);
 	
 	const qualityTrendColumns:
 		TableColumnsType<
@@ -1175,6 +1223,7 @@ function AdminAuditPage() {
 								|| qualityAnalysisLoading
 								|| promptVersionQualityLoading
 								|| contextQualityLoading
+								|| sqlReuseLoading
 						}
 						onClick={() => {
 							void loadAudits();
@@ -1186,6 +1235,7 @@ function AdminAuditPage() {
 							void loadAIQualityAnalysis(trendDays);
 							void loadPromptVersionQuality();
 							void loadContextQuality();
+							void loadSQLReuseQuality();
 						}
 
 						}
@@ -1826,6 +1876,146 @@ function AdminAuditPage() {
 				>
 					暂无上下文审计数据，请先完成新的AI查询。
 				</Typography.Text>
+				)}
+			</Card>
+
+			<Card
+				title="SQL复用质量分析"
+				style={{ marginTop: 24 }}
+				loading={sqlReuseLoading}
+			>
+				{sqlReuseQuality && sqlReuseQuality.total_audited_queries > 0 ? (
+					<>
+						<Row gutter={[16, 16]}>
+							<Col xs={24} sm={12} lg={6}>
+								<Statistic
+									title="复用尝试率"
+									value={sqlReuseQuality.reuse_attempt_rate}
+									precision={2}
+									suffix="%"
+								/>
+								<div style={{ color: "#888", marginTop: 8 }}>
+									{sqlReuseQuality.reuse_attempted_count} /
+									{" "}
+									{sqlReuseQuality.total_audited_queries}次查询
+								</div>
+							</Col>
+
+							<Col xs={24} sm={12} lg={6}>
+								<Statistic
+									title="SQL复用命中率"
+									value={sqlReuseQuality.reuse_hit_rate}
+									precision={2}
+									suffix="%"
+								/>
+								<div style={{ color: "#888", marginTop: 8 }}>
+									成功复用{sqlReuseQuality.reused_count}次
+								</div>
+							</Col>
+
+							<Col xs={24} sm={12} lg={6}>
+								<Statistic
+									title="复用执行成功率"
+									value={sqlReuseQuality.reuse_execution_success_rate}
+									precision={2}
+									suffix="%"
+								/>
+								<div style={{ color: "#888", marginTop: 8 }}>
+									成功执行
+									{" "}
+									{sqlReuseQuality.reuse_execution_success_count}次
+								</div>
+							</Col>
+
+							<Col xs={24} sm={12} lg={6}>
+								<Statistic
+									title="Token成本差异率"
+									value={sqlReuseQuality.token_reduction_rate ?? 0}
+									precision={2}
+									suffix={
+										sqlReuseQuality.token_reduction_rate === null
+											? ""
+											: "%"
+									}
+								/>
+								<div style={{ color: "#888", marginTop: 8}}>
+									{sqlReuseQuality.token_reduction_rate === null
+										? "样本不足，暂无可比数据"
+										: "复用组与未复用组平均Token对比"}
+								</div>
+							</Col>
+						</Row>
+
+						<Row
+							gutter={[16, 16]}
+							style={{ marginTop: 24}}
+						>
+							<Col xs={24} md={12}>
+								<Card size="small" title="成功复用查询">
+									<Statistic
+										title="平均Total Tokens"
+										value={sqlReuseQuality.average_reused_tokens}
+										precision={2}
+									/>
+									<div style={{ color: "#888", marginTop: 8}}>
+										样本数：
+										{sqlReuseQuality.reused_token_sample_count}
+									</div>
+								</Card>
+							</Col>
+
+							<Col xs={24} md={12}>
+								<Card size="small" title="未复用查询">
+									<Statistic
+										title="平均Total Tokens"
+										value={sqlReuseQuality.average_non_reused_tokens}
+										precision={2}
+									/>
+									<div style={{ color: "#888",marginTop: 8}}>
+										样本数：
+										{sqlReuseQuality.non_reused_token_sample_count}
+									</div>
+								</Card>
+							</Col>
+						</Row>
+
+						<Card
+							size="small"
+							title="SQL复用回退原因"
+							style={{ marginTop: 24}}
+						>
+							<Table
+								rowKey="reason"
+								size="small"
+								pagination={false}
+								dataSource={
+									sqlReuseQuality.fallback_reason_distribution
+								}
+								columns={[
+									{
+										title: "回退原因",
+										dataIndex: "reason",
+										key: "reason",
+										render: (reason: string) =>
+										SQL_REUSE_REASON_LABELS[reason] ?? reason,
+									},
+									{
+										title: "次数",
+										dataIndex: "count",
+										key: "count",
+										width: 120,
+									},
+								]}
+								locale={{
+									emptyText: "暂无SQL复用回退记录",
+								}}
+							/>
+						</Card>
+					</>
+				) : (
+					<div style={{ color: "#888"}}>
+						暂无SQL复用质量数据
+					</div>
 				)}
 			</Card>
 
@@ -2895,6 +3085,121 @@ function AdminAuditPage() {
 							</>
 						)}
 				</div>
+
+				<Typography.Title
+					level={5}
+					style={{ marginTop: 16 }}
+				>
+					SQL复用审计
+				</Typography.Title>
+
+				<div
+					style={{
+						padding: 12,
+						marginBottom: 16,
+						background: "#fafafa",
+						border: "1px solid #d9d9d9",
+						borderRadius: 6,
+					}}
+				>
+					{selectedAudit?.sql_reuse_attempted == null ? (
+						<Typography.Text type="secondary">
+							该历史记录没有SQL复用审计信息。
+						</Typography.Text>
+					) : (
+						<>
+							<div style={{ marginBottom: 8 }}>
+								<Typography.Text type="secondary">
+									复用尝试：
+								</Typography.Text>
+
+								<Tag
+									color={
+										selectedAudit.sql_reuse_attempted
+											? "blue"
+											: "default"
+									}
+									style={{ marginLeft: 8}}
+								>
+									{
+										selectedAudit.sql_reuse_attempted
+											? "已尝试"
+											: "未尝试"
+									}
+								</Tag>
+							</div>
+
+							<div style={{ marginBottom: 8 }}>
+								<Typography.Text type="secondary">
+									最终复用状态：
+								</Typography.Text>
+
+								<Tag
+									color={
+										selectedAudit.sql_reused
+											? "green"
+											: "default"
+									}
+									style={{ marginLeft: 8 }}
+								>
+									{
+										selectedAudit.sql_reused
+											? "复用成功"
+											: "未复用"
+									}
+								</Tag>
+							</div>
+
+							<div style={{ marginBottom: 8 }}>
+								<Typography.Text type="secondary">
+									来源 Audit ID：
+								</Typography.Text>
+
+								<Typography.Text
+									strong
+									style={{ marginLeft: 8 }}
+								>
+									{selectedAudit.sql_reuse_source_audit_id ?? "-"}
+								</Typography.Text>
+							</div>
+
+							<div style={{ marginBottom: 8}}>
+								<Typography.Text type="secondary">
+									问题相似度：
+								</Typography.Text>
+
+								<Typography.Text
+									strong
+									style={{ marginLeft: 8 }}
+								>
+									{selectedAudit.sql_reuse_similarity_score == null
+										? "-"
+										: `${(
+											selectedAudit.sql_reuse_similarity_score * 100
+										).toFixed(2)}%`}
+								</Typography.Text>
+							</div>
+
+							<div>
+								<Typography.Text type="secondary">
+									复用退回原因：
+								</Typography.Text>
+
+								<Typography.Text style={{ marginLeft: 8 }}>
+									{selectedAudit.sql_reuse_fallback_reason
+										? (
+											SQL_REUSE_REASON_LABELS[
+												selectedAudit.sql_reuse_fallback_reason
+											] ??
+												selectedAudit.sql_reuse_fallback_reason
+										)
+										: "-"}
+								</Typography.Text>
+							</div>
+						</>
+					)}
+				</div>
+
 								
 
 				<Typography.Title
@@ -3075,8 +3380,9 @@ function AdminAuditPage() {
 						<Typography.Text
 							type="secondary"
 						>
-							该查询首次生成的SQL
-							直接执行成功。
+							{selectedAudit?.sql_reused
+								? "该查询首次生成的SQL并直接执行成功，未触发自动修复。"
+								: "该查询未触发SQL自动修复。"}
 						</Typography.Text>
 						)}
 				</div>
